@@ -9,6 +9,9 @@ import { CheckCircle2, CircleSlash } from 'lucide-react'
 import { dataCache } from '../lib/resourceCache'
 import { useState, useEffect } from 'react'
 import { supabase } from '../lib/supabase'
+import { financialError, readFinancial, saveFinancial, type FinancialChange } from '../lib/financialSettings'
+import FinancialConfirmation from '../components/FinancialConfirmation'
+import FinancialHistory from '../components/FinancialHistory'
 import { useTheme } from '../lib/theme'
 import {
   Save,
@@ -32,6 +35,8 @@ interface SettingsCacheData {
   updatedBy: string
   currentVersion: number
   timestamp: number
+  enabled: boolean
+  source: string
 }
 
 const getSettingsCache = (section:string, staleFor=0) => dataCache.get<SettingsCacheData>('admin:settings:utc:'+section,staleFor)
@@ -71,6 +76,10 @@ export default function SettingsForms({section,embedded=false}:{section:'theme'|
   const [lastUpdated, setLastUpdated] = useState<string>(cached?.lastUpdated ?? '')
   const [updatedBy, setUpdatedBy] = useState<string>(cached?.updatedBy ?? 'system')
   const [currentVersion, setCurrentVersion] = useState<number>(cached?.currentVersion ?? 0)
+  const [enabled, setEnabled] = useState(cached?.enabled ?? false)
+  const [rateSource, setRateSource] = useState(cached?.source ?? 'manual')
+  const [quoteId, setQuoteId] = useState<string | null>(null)
+  const [pendingRate, setPendingRate] = useState<FinancialChange | null>(null)
 
   const [saleMode, setSaleMode] = useState(cached?.saleMode ?? false)
   const [savingSaleMode, setSavingSaleMode] = useState(false)
@@ -98,33 +107,34 @@ export default function SettingsForms({section,embedded=false}:{section:'theme'|
       setLastUpdated(cached.lastUpdated)
       setUpdatedBy(cached.updatedBy)
       setCurrentVersion(cached.currentVersion)
+      setEnabled(cached.enabled)
+      setRateSource(cached.source)
       setLoading(false)
       return
     }
 
     if(!getSettingsCache(section,60000))setLoading(true)
     try {
-      let rate=0,updBy='system',version=0,updAt='',sale=false,delivery=0,threshold=0
-      const keys=section==='prices'?['exchange_rate']:section==='sale'?['sale_mode_enabled']:section==='delivery'?['exchange_rate','delivery_price','free_delivery_threshold']:[]
-      if(!keys.length){setLoading(false);return}
-      const {data:rows,error}=await supabase.from('settings').select('*').in('key',keys)
-      if(error)throw error
-      const settings=Object.fromEntries((rows||[]).map(row=>[row.key,row]))
-      if(keys.some(key=>!settings[key]))throw new Error('Не удалось загрузить настройки')
-      if(settings.exchange_rate){const row=settings.exchange_rate;rate=Number(row.value?.rate);if(!Number.isFinite(rate)||rate<=0)throw new Error('Курс магазина недоступен');updBy=row.value?.updated_by||'system';version=row.value?.version||0;updAt=row.updated_at?row.updated_at:''}
-      sale=settings.sale_mode_enabled?.value?.enabled===true
-      const deliveryValue=settings.delivery_price?.value,thresholdValue=settings.free_delivery_threshold?.value
-      if(deliveryValue)delivery=Number(deliveryValue.price_usd??Number(deliveryValue.price||0)/rate)
-      if(thresholdValue)threshold=Number(thresholdValue.amount_usd??Number(thresholdValue.amount||0)/rate)
+      if (section === 'theme') { setLoading(false); return }
+      const revision = await readFinancial(section === 'prices' ? 'rate' : section)
+      const value = revision.value
+      const source = value.source === 'cbu' || value.source === 'fallback' ? value.source : 'manual'
+      const rate = section === 'prices' ? Number(value.rate) : 0
+      const sale = value.enabled === true
+      const delivery = Number(value.price_usd ?? 0)
+      const threshold = Number(value.threshold_usd ?? 0)
+      const author = revision.version > 1 ? 'admin' : 'system'
       setExchangeRate(rate)
-      setUpdatedBy(updBy)
-      setCurrentVersion(version)
-      setLastUpdated(updAt)
+      setUpdatedBy(author)
+      setCurrentVersion(revision.version)
+      setLastUpdated(revision.updated_at)
       setSaleMode(sale)
-      setDeliveryPrice(Math.round(delivery * 100) / 100)
-      setFreeDeliveryThreshold(Math.round(threshold * 100) / 100)
-
-      setSettingsCache(section,{ exchangeRate: rate, saleMode: sale, deliveryPrice: Math.round(delivery * 100) / 100, freeDeliveryThreshold: Math.round(threshold * 100) / 100, lastUpdated: updAt, updatedBy: updBy, currentVersion: version })
+      setDeliveryPrice(delivery)
+      setFreeDeliveryThreshold(threshold)
+      setEnabled(revision.enabled)
+      setRateSource(source)
+      setSettingsCache(section, { exchangeRate: rate, saleMode: sale, deliveryPrice: delivery, freeDeliveryThreshold: threshold,
+        lastUpdated: revision.updated_at, updatedBy: author, currentVersion: revision.version, enabled: revision.enabled, source })
     } catch (error) {
       setLoadFailed(true)
       console.error('Ошибка загрузки настроек:', error)
@@ -133,33 +143,35 @@ export default function SettingsForms({section,embedded=false}:{section:'theme'|
     setLoading(false)
   }
 
-  const handleSave = async () => {
-    if (!exchangeRate || exchangeRate <= 0) {
-      toast.error(uiError('Введите корректный курс'))
-      return
-    }
+  const applyRate = async (change: FinancialChange, code?: string) => {
     setSaving(true)
     try {
-      const newVersion = Date.now()
-      const { error } = await supabase.from('settings').upsert({
-        key: 'exchange_rate',
-        value: { rate: exchangeRate, updated_by: 'admin', updated_at: new Date().toISOString(), version: newVersion },
-        updated_at: new Date().toISOString()
-      }, { onConflict: 'key' })
-      if (error) throw error
-
-      setCurrentVersion(newVersion)
+      const revision = await saveFinancial(change, code)
+      const rate = Number(revision.value.rate)
+      const source = String(revision.value.source ?? 'manual')
+      setCurrentVersion(revision.version)
+      setExchangeRate(rate)
+      setRateSource(source)
       setUpdatedBy('admin')
-      const newLastUpdated = new Date().toISOString()
-      setLastUpdated(newLastUpdated)
-      setSettingsCache(section,{ exchangeRate, saleMode, deliveryPrice, freeDeliveryThreshold, lastUpdated: newLastUpdated, updatedBy: 'admin', currentVersion: newVersion })
+      setLastUpdated(revision.updated_at)
+      setSettingsCache(section, { exchangeRate: rate, saleMode, deliveryPrice, freeDeliveryThreshold, lastUpdated: revision.updated_at,
+        updatedBy: 'admin', currentVersion: revision.version, enabled: revision.enabled, source })
+      setPendingRate(null)
       setDirty(false)
-      toast.success(tx(t("Курс успешно обновлён! (версия: {0})",[newVersion])))
+      toast.success(t('Курс изменён.'))
     } catch (error) {
-      console.error('Ошибка сохранения:', error)
-      toast.error(uiError('Ошибка сохранения'))
+      if (!code && (error as {message?: string})?.message === 'Fresh TOTP required') setPendingRate(change)
+      else toast.error(financialError(error))
+    } finally { setSaving(false) }
+  }
+
+  const handleSave = () => {
+    if (!Number.isFinite(exchangeRate) || exchangeRate <= 0) {
+      toast.error(t('Введите корректный курс'))
+      return
     }
-    setSaving(false)
+    void applyRate({ operation: 'rate', version: currentVersion, value: { rate: exchangeRate, source: rateSource, quote_id: quoteId },
+      requestId: crypto.randomUUID(), reason: 'rate_change' })
   }
 
   const handleFetchFromAPI = async () => {
@@ -167,12 +179,13 @@ export default function SettingsForms({section,embedded=false}:{section:'theme'|
     try {
       const { data: { session } } = await supabase.auth.getSession()
       if (!session) throw new Error('Требуется авторизация')
-      const response = await fetch('/api/getExchangeRate', { headers: { Authorization: `Bearer ${session.access_token}` } })
+      const response = await fetch('/api/getExchangeRate?prepare=finance', { headers: { Authorization: `Bearer ${session.access_token}` } })
       const data = await response.json()
       if (data.success && data.rate) {
         setExchangeRate(data.rate)
+        setRateSource(data.source === 'CBU.uz' ? 'cbu' : 'fallback')
+        setQuoteId(data.quoteId ?? null)
         setDirty(true)
-        setDirty(false)
       toast.success(tx(t("Курс получен: {0} ({1})",[data.rate,data.source])))
       } else {
         toast.error(uiError(`Ошибка: ${data.error || 'Не удалось получить курс'}`))
@@ -187,43 +200,34 @@ export default function SettingsForms({section,embedded=false}:{section:'theme'|
   const handleToggleSaleMode = async () => {
     setSavingSaleMode(true)
     try {
-      const newValue = !saleMode
-      const { error } = await supabase.from('settings').upsert({
-        key: 'sale_mode_enabled',
-        value: { enabled: newValue, updated_by: 'admin', updated_at: new Date().toISOString(), version: Date.now() },
-        updated_at: new Date().toISOString()
-      }, { onConflict: 'key' })
-      if (error) throw error
-      setSaleMode(newValue)
-      setSettingsCache(section,{ exchangeRate, saleMode: newValue, deliveryPrice, freeDeliveryThreshold, lastUpdated, updatedBy, currentVersion })
+      const revision = await saveFinancial({ operation: 'sale', version: currentVersion, value: { enabled: !saleMode }, requestId: crypto.randomUUID() })
+      const sale = revision.value.enabled === true
+      setSaleMode(sale)
+      setCurrentVersion(revision.version)
+      setSettingsCache(section, { exchangeRate, saleMode: sale, deliveryPrice, freeDeliveryThreshold,
+        lastUpdated: revision.updated_at, updatedBy, currentVersion: revision.version, enabled: revision.enabled, source: rateSource })
       setDirty(false)
-      toast.success(tx(newValue?t(" Режим скидок ВКЛЮЧЁН"):t(" Режим скидок ВЫКЛЮЧЕН")))
-    } catch (error) {
-      console.error('Ошибка переключения режима скидок:', error)
-      toast.error(uiError('Ошибка сохранения'))
-    }
-    setSavingSaleMode(false)
+      toast.success(tx(sale?t(" Режим скидок ВКЛЮЧЁН"):t(" Режим скидок ВЫКЛЮЧЕН")))
+    } catch (error) { toast.error(financialError(error)) }
+    finally { setSavingSaleMode(false) }
   }
 
-  // ✅ Сохранение настроек доставки (включая порог бесплатной)
   const handleSaveDelivery = async () => {
-    if (![deliveryPrice, freeDeliveryThreshold].every(value => Number.isFinite(value) && value >= 0 && value <= 1000000 && Math.abs(value * 100 - Math.round(value * 100)) < 0.000001)) {
-      toast.error(uiError('Введите неотрицательные суммы в долларах, не более двух знаков после точки'))
+    if (![deliveryPrice, freeDeliveryThreshold].every(value => Number.isFinite(value) && value >= 0 && Math.abs(value * 100 - Math.round(value * 100)) < 0.000001)) {
+      toast.error(t('Введите неотрицательные суммы в долларах, не более двух знаков после точки'))
       return
     }
     setSavingDelivery(true)
     try {
-      const { error } = await supabase.rpc('store_admin_save_delivery', { p_price_usd: deliveryPrice, p_threshold_usd: freeDeliveryThreshold })
-      if (error) throw error
-
-      setSettingsCache(section,{ exchangeRate, saleMode, deliveryPrice, freeDeliveryThreshold, lastUpdated, updatedBy, currentVersion })
+      const revision = await saveFinancial({ operation: 'delivery', version: currentVersion,
+        value: { price_usd: deliveryPrice, threshold_usd: freeDeliveryThreshold }, requestId: crypto.randomUUID() })
+      setCurrentVersion(revision.version)
+      setSettingsCache(section, { exchangeRate, saleMode, deliveryPrice, freeDeliveryThreshold, lastUpdated: revision.updated_at,
+        updatedBy, currentVersion: revision.version, enabled: revision.enabled, source: rateSource })
       setDirty(false)
-      toast.success(tx(t("Настройки доставки сохранены ")))
-    } catch (error) {
-      console.error('Ошибка сохранения цены доставки:', error)
-      toast.error(uiError('Ошибка сохранения'))
-    }
-    setSavingDelivery(false)
+      toast.success(t("Настройки доставки сохранены "))
+    } catch (error) { toast.error(financialError(error)) }
+    finally { setSavingDelivery(false) }
   }
 
   const handleRefresh = () => {
@@ -312,7 +316,7 @@ export default function SettingsForms({section,embedded=false}:{section:'theme'|
                 <p className="text-xs text-[#8A8275] dark:text-gray-300 mt-0.5">{saleMode?t("Клиенты видят скидочные цены"):t("Клиенты видят обычные цены")}</p>
               </div>
             </div>
-            <button onClick={handleToggleSaleMode} disabled={savingSaleMode} className={`px-6 py-3 rounded-xl text-sm font-bold transition-colors disabled:opacity-50 flex-shrink-0 ${saleMode ? 'bg-[#9B3B3B] dark:bg-red-900 text-white hover:bg-[#7a2f2f] dark:hover:bg-red-800' : 'bg-[#1B2A4A] dark:bg-gold text-white dark:text-[#1B2A4A] hover:bg-[#142038] dark:hover:bg-[#d6b57e]'}`}>
+            <button onClick={handleToggleSaleMode} disabled={!enabled || savingSaleMode} className={`px-6 py-3 rounded-xl text-sm font-bold transition-colors disabled:opacity-50 flex-shrink-0 ${saleMode ? 'bg-[#9B3B3B] dark:bg-red-900 text-white hover:bg-[#7a2f2f] dark:hover:bg-red-800' : 'bg-[#1B2A4A] dark:bg-gold text-white dark:text-[#1B2A4A] hover:bg-[#142038] dark:hover:bg-[#d6b57e]'}`}>
               {savingSaleMode?t("Сохранение..."):(saleMode?t("Выключить"):t("Включить"))}
             </button>
           </div>
@@ -369,7 +373,7 @@ export default function SettingsForms({section,embedded=false}:{section:'theme'|
               </div>
             </div>
 
-            <button onClick={handleSaveDelivery} disabled={savingDelivery} className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-[#1B2A4A] dark:bg-gold text-white dark:text-[#1B2A4A] rounded-xl font-bold hover:bg-[#142038] dark:hover:bg-[#d6b57e] transition-colors disabled:opacity-50">
+            <button onClick={handleSaveDelivery} disabled={!enabled || savingDelivery} className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-[#1B2A4A] dark:bg-gold text-white dark:text-[#1B2A4A] rounded-xl font-bold hover:bg-[#142038] dark:hover:bg-[#d6b57e] transition-colors disabled:opacity-50">
               <Save size={18} />
               {savingDelivery?t("Сохранение..."):t("Сохранить настройки доставки")}
             </button>
@@ -395,18 +399,26 @@ export default function SettingsForms({section,embedded=false}:{section:'theme'|
                   <p className="text-xs text-[#8A8275] dark:text-gray-300 mt-0.5">{t("Фиксируется в каждом заказе")}</p>
                 </div>
                 <div className="flex items-center gap-2 flex-shrink-0">
-                  <input type="number" value={exchangeRate} onChange={(e) => setExchangeRate(Number(e.target.value))} className="w-36 px-4 py-3 border border-[#E8E2D5] dark:border-dark-border rounded-xl focus:outline-none focus:border-[#1B2A4A] dark:focus:border-gold text-base font-bold bg-white dark:bg-dark-accent text-[#1B2A4A] dark:text-white text-right" step="0.01" min="0" />
+                  <input type="number" value={exchangeRate} disabled={!!pendingRate} onChange={e => { setExchangeRate(Number(e.target.value)); setRateSource('manual'); setQuoteId(null); setDirty(true) }} className="w-36 px-4 py-3 border border-[#E8E2D5] dark:border-dark-border rounded-xl focus:outline-none focus:border-[#1B2A4A] dark:focus:border-gold text-base font-bold bg-white dark:bg-dark-accent text-[#1B2A4A] dark:text-white text-right" step="0.01" min="0" />
                   <span className="px-4 py-3 bg-[#E8E2D5] dark:bg-dark-border text-[#1B2A4A] dark:text-white rounded-xl text-sm font-bold">{t("сум")}</span>
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-3 mt-3">
-                <button onClick={handleFetchFromAPI} disabled={saving} className="flex items-center justify-center gap-2 px-4 py-3 bg-white dark:bg-dark-accent border border-[#E8E2D5] dark:border-dark-border text-[#1B2A4A] dark:text-white rounded-xl font-bold hover:bg-[#F5F1E8] dark:hover:bg-dark-border transition-colors disabled:opacity-50">
+                <button onClick={handleFetchFromAPI} disabled={saving || !!pendingRate} className="flex items-center justify-center gap-2 px-4 py-3 bg-white dark:bg-dark-accent border border-[#E8E2D5] dark:border-dark-border text-[#1B2A4A] dark:text-white rounded-xl font-bold hover:bg-[#F5F1E8] dark:hover:bg-dark-border transition-colors disabled:opacity-50">
                   <RefreshCw size={18} className={saving ? 'animate-spin' : ''} />
                   {t("Получить курс")}</button>
-                <button onClick={handleSave} disabled={saving} className="flex items-center justify-center gap-2 px-4 py-3 bg-[#C9A961] dark:bg-gold text-white dark:text-[#1B2A4A] rounded-xl font-bold hover:bg-[#b8954f] dark:hover:bg-[#d6b57e] transition-colors disabled:opacity-50">
+                <button onClick={handleSave} disabled={!enabled || saving || !!pendingRate} className="flex items-center justify-center gap-2 px-4 py-3 bg-[#C9A961] dark:bg-gold text-white dark:text-[#1B2A4A] rounded-xl font-bold hover:bg-[#b8954f] dark:hover:bg-[#d6b57e] transition-colors disabled:opacity-50">
                   <Save size={18} />
                   {t("Сохранить курс")}</button>
               </div>
+              {pendingRate && <FinancialConfirmation busy={saving} onConfirm={code => void applyRate(pendingRate, code)} onCancel={() => setPendingRate(null)}>
+                <p>{pendingRate.operation === 'rate_restore'
+                  ? t('Восстановить курс из версии {0}?', [(pendingRate.value as {version: number}).version])
+                  : t('Подтвердите изменение валютного курса.') + ' ' + (pendingRate.value as {rate: number}).rate}</p>
+              </FinancialConfirmation>}
+              <FinancialHistory onRestoreRate={enabled && !pendingRate ? version => setPendingRate({
+                operation: 'rate_restore', value: { version }, version: currentVersion, requestId: crypto.randomUUID(), reason: 'rate_restore',
+              }) : undefined} />
             </div>
             <div className="bg-[#F5F1E8]/60 dark:bg-dark-accent/40 border border-[#E8E2D5] dark:border-dark-border rounded-xl p-4">
               <div className="flex items-center gap-3 mb-3">

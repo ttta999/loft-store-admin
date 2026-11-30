@@ -21,6 +21,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const { data: withinLimit, error: limitError } = await service.rpc('store_rate_limit', { p_user: user.id, p_action: 'exchange-rate', p_limit: 12, p_seconds: 60 })
     if (limitError || !withinLimit) return res.status(429).json({ error: 'Повторите позже' })
     const { rate, source, timestamp } = await exchangeRate()
-    return res.json({ success: true, rate, source, timestamp })
+    const proofRequired = req.query?.prepare === 'finance'
+    if (!proofRequired) return res.json({ success: true, rate, source, timestamp })
+    const identity = await db.rpc('store_financial_actor')
+    if (identity.error || identity.data?.actor !== user.id) return res.status(403).json({ error: 'Нет доступа' })
+    const quoted = Math.round(rate * 10000) / 10000
+    const proof = await service.rpc('store_issue_financial_quote', {
+      p_actor: user.id, p_session: identity.data.session, p_factor: identity.data.factor,
+      p_value: { rate: quoted, source: source === 'CBU.uz' ? 'cbu' : 'fallback' },
+    })
+    if (proof.error || !proof.data) return res.status(503).json({ error: 'Не удалось получить актуальный курс' })
+    return res.json({ success: true, rate: quoted, source, timestamp, quoteId: proof.data })
   } catch { return res.status(503).json({ success: false, error: 'Не удалось получить актуальный курс' }) }
 }
