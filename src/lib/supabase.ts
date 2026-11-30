@@ -7,7 +7,7 @@ import { createClient } from '@supabase/supabase-js'
 import { createAdminSessionBoundary } from './adminSessionBoundary'
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
-const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY
+const supabasePublicKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? import.meta.env.VITE_SUPABASE_ANON_KEY
 
 const storageKey = `sb-${new URL(supabaseUrl).hostname.split('.')[0]}-auth-token`
 const sessionBoundary = createAdminSessionBoundary(storageKey)
@@ -15,7 +15,7 @@ let cacheUserId: string | null = null
 let accessToken: string | null = null
 const invalidationListeners = new Set<() => void>()
 
-export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
+export const supabase = createClient(supabaseUrl, supabasePublicKey, {
   auth: { storageKey, storage: sessionBoundary.storage },
   global: { fetch: createDataFetch(invalidateAllCaches, () => cacheUserId || 'anonymous') },
 })

@@ -1,3 +1,4 @@
+import { supabaseServerConfig } from '../server/supabaseConfig.ts'
 import type { VercelRequest, VercelResponse } from '../server/types.ts'
 import { createClient } from '@supabase/supabase-js'
 import { exchangeRate } from '../server/exchangeRate.ts'
@@ -8,9 +9,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   try {
     const authorization = req.headers.authorization
     if (typeof authorization !== 'string' || !authorization.startsWith('Bearer ')) return res.status(401).json({ error: 'Войдите в админку' })
-    const url = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL
-    const key = process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY
-    const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY
+    const { url, key, serviceKey } = supabaseServerConfig()
     if (!url || !key || !serviceKey) return res.status(503).json({ error: 'Сервис временно недоступен' })
     const db = createClient(url,key,{global:{headers:{Authorization:authorization}},auth:{persistSession:false,autoRefreshToken:false}})
     const { data: { user }, error } = await db.auth.getUser(authorization.slice(7))

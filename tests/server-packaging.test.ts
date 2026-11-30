@@ -13,7 +13,7 @@ test('emitted server entrypoints load their emitted JS dependencies and reject u
     await writeFile(join(root,'package.json'),'{"type":"module"}')
     await symlink(join(repo,'node_modules'),join(root,'node_modules'),'dir')
     await mkdir(join(root,'api'));await mkdir(join(root,'server'))
-    for (const file of ['api/getExchangeRate','api/sendNotification','server/exchangeRate','server/types']) {
+    for (const file of ['api/getExchangeRate','api/sendNotification','server/exchangeRate','server/supabaseConfig','server/types']) {
       const source=await readFile(join(repo,file+'.ts'),'utf8')
       const result=ts.transpileModule(source,{compilerOptions:{...config.compilerOptions,module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2023}})
       await writeFile(join(root,file+'.js'),result.outputText)
