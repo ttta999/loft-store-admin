@@ -26,14 +26,27 @@ export async function readFinancial(kind: FinancialKind): Promise<FinancialRevis
 async function authorize(change: FinancialChange, code: string) {
   const session = (await supabase.auth.getSession()).data.session
   if (!session || !isAdminSessionCurrent()) throw new Error('session')
-  const response = await fetch('/api/financialStepUp', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + session.access_token },
-    body: JSON.stringify({ ...change, code }),
-    cache: 'no-store',
-  })
-  const proof = await response.json()
-  if (!response.ok) throw new Error(proof.error ?? 'unavailable')
+  let proof
+  try {
+    const response = await fetch('/api/financialStepUp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + session.access_token },
+      body: JSON.stringify({ ...change, code }),
+      cache: 'no-store',
+    })
+    proof = await response.json()
+    if (!response.ok) throw new Error(proof.error ?? 'unavailable')
+  } catch (error) {
+    if (error instanceof TypeError || error instanceof SyntaxError) {
+      const current = (await supabase.auth.getSession()).data.session
+      if (!isAdminSessionCurrent() || current?.refresh_token !== session.refresh_token) throw new Error('session')
+      const recovered = await supabase.auth.refreshSession()
+      if (recovered.error || !isAdminSessionCurrent() || recovered.data.session?.user.id !== session.user.id) throw new Error('session')
+      // A recovered session cannot send the write without the missing grant.
+      throw new Error('verification')
+    }
+    throw error
+  }
   const current = (await supabase.auth.getSession()).data.session
   if (!isAdminSessionCurrent() || current?.user.id !== session.user.id || current?.refresh_token !== session.refresh_token) {
     throw new Error('session')
