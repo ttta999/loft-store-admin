@@ -1,7 +1,7 @@
 import { supabaseServerConfig } from '../server/supabaseConfig.ts'
 import type { VercelRequest, VercelResponse } from '../server/types.ts'
 import { createClient } from '@supabase/supabase-js'
-import { exchangeRate } from '../server/exchangeRate.ts'
+import { CbuRateUnavailable, exchangeRate } from '../server/exchangeRate.ts'
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   res.setHeader('Cache-Control', 'no-store')
   res.setHeader('X-Content-Type-Options', 'nosniff')
@@ -19,7 +19,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const service = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } })
     const { data: withinLimit, error: limitError } = await service.rpc('store_rate_limit', { p_user: user.id, p_action: 'exchange-rate', p_limit: 12, p_seconds: 60 })
     if (limitError || !withinLimit) return res.status(429).json({ error: 'Повторите позже' })
-    const { rate, source, timestamp } = await exchangeRate()
-    return res.json({ success: true, rate, source, timestamp })
-  } catch { return res.status(503).json({ success: false, error: 'Не удалось получить актуальный курс' }) }
+    return res.json({ success: true, ...await exchangeRate() })
+  } catch (error) {
+    return res.status(503).json({
+      success: false,
+      error: error instanceof CbuRateUnavailable ? 'cbu_rate_unavailable' : 'Не удалось получить актуальный курс',
+    })
+  }
 }
