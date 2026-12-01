@@ -65,6 +65,7 @@ export default function SettingsForms({section,embedded=false}:{section:'theme'|
   const { theme, setTheme } = useTheme()
 
   const [cached] = useState(()=>getSettingsCache(section,60000))
+  const [cbuEffectiveDate, setCbuEffectiveDate] = useState<string | null>(null)
   const [exchangeRate, setExchangeRate] = useState<number>(cached?.exchangeRate ?? 0)
   const [loading, setLoading] = useState(section!=='theme'&&!cached)
   const [saving, setSaving] = useState(false)
@@ -88,6 +89,7 @@ export default function SettingsForms({section,embedded=false}:{section:'theme'|
   }, [])
 
   const loadSettings = async () => {
+    setCbuEffectiveDate(null)
     setLoadFailed(false)
     const cached = getSettingsCache(section)
     if (cached) {
@@ -134,7 +136,7 @@ export default function SettingsForms({section,embedded=false}:{section:'theme'|
   }
 
   const handleSave = async () => {
-    if (!exchangeRate || exchangeRate <= 0) {
+    if (!Number.isFinite(exchangeRate) || exchangeRate <= 0) {
       toast.error(uiError('Введите корректный курс'))
       return
     }
@@ -169,17 +171,16 @@ export default function SettingsForms({section,embedded=false}:{section:'theme'|
       if (!session) throw new Error('Требуется авторизация')
       const response = await fetch('/api/getExchangeRate', { headers: { Authorization: `Bearer ${session.access_token}` } })
       const data = await response.json()
-      if (data.success && data.rate) {
+      if (response.ok && data.success && Number.isFinite(data.rate) && data.rate > 0 &&
+          data.source === 'CBU.uz' && typeof data.effectiveDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(data.effectiveDate)) {
         setExchangeRate(data.rate)
+        setCbuEffectiveDate(data.effectiveDate)
         setDirty(true)
-        setDirty(false)
-      toast.success(tx(t("Курс получен: {0} ({1})",[data.rate,data.source])))
       } else {
-        toast.error(uiError(`Ошибка: ${data.error || 'Не удалось получить курс'}`))
+        toast.error(data.error === 'cbu_rate_unavailable' ? t("Курс ЦБ недоступен. Действующий курс не изменён.") : uiError(data.error || 'Не удалось получить курс'))
       }
-    } catch (error) {
-      console.error('Ошибка получения курса:', error)
-      toast.error(uiError('Ошибка получения курса'))
+    } catch {
+      toast.error(t("Не удалось получить курс. Действующий курс не изменён."))
     }
     setSaving(false)
   }
@@ -395,10 +396,13 @@ export default function SettingsForms({section,embedded=false}:{section:'theme'|
                   <p className="text-xs text-[#8A8275] dark:text-gray-300 mt-0.5">{t("Фиксируется в каждом заказе")}</p>
                 </div>
                 <div className="flex items-center gap-2 flex-shrink-0">
-                  <input type="number" value={exchangeRate} onChange={(e) => setExchangeRate(Number(e.target.value))} className="w-36 px-4 py-3 border border-[#E8E2D5] dark:border-dark-border rounded-xl focus:outline-none focus:border-[#1B2A4A] dark:focus:border-gold text-base font-bold bg-white dark:bg-dark-accent text-[#1B2A4A] dark:text-white text-right" step="0.01" min="0" />
+                  <input type="number" value={exchangeRate} onChange={e => { setExchangeRate(Number(e.target.value)); setCbuEffectiveDate(null) }} className="w-36 px-4 py-3 border border-[#E8E2D5] dark:border-dark-border rounded-xl focus:outline-none focus:border-[#1B2A4A] dark:focus:border-gold text-base font-bold bg-white dark:bg-dark-accent text-[#1B2A4A] dark:text-white text-right" step="0.01" min="0" />
                   <span className="px-4 py-3 bg-[#E8E2D5] dark:bg-dark-border text-[#1B2A4A] dark:text-white rounded-xl text-sm font-bold">{t("сум")}</span>
                 </div>
               </div>
+              {cbuEffectiveDate && <p role="status" className="mt-2 text-xs text-[#8A8275] dark:text-gray-300">
+                {t("Центральный банк Узбекистана")} · {t("Дата действия: {0}", [cbuEffectiveDate.split('-').reverse().join('.')])}
+              </p>}
               <div className="grid grid-cols-2 gap-3 mt-3">
                 <button onClick={handleFetchFromAPI} disabled={saving} className="flex items-center justify-center gap-2 px-4 py-3 bg-white dark:bg-dark-accent border border-[#E8E2D5] dark:border-dark-border text-[#1B2A4A] dark:text-white rounded-xl font-bold hover:bg-[#F5F1E8] dark:hover:bg-dark-border transition-colors disabled:opacity-50">
                   <RefreshCw size={18} className={saving ? 'animate-spin' : ''} />

@@ -1,27 +1,45 @@
-type CachedRate = { rate: number; source: string; timestamp: string; expires: number }
-let cached: CachedRate | null = null
-let pending: Promise<CachedRate> | null = null
-function valid(rate: unknown): rate is number { return typeof rate === 'number' && Number.isFinite(rate) && rate > 0 && rate < 1_000_000_000 }
-export async function exchangeRate(): Promise<CachedRate> {
-  if (cached && cached.expires > Date.now()) return cached
-  if (pending) return pending
-  pending = (async () => {
-    try {
-      const response = await fetch('https://cbu.uz/oz/arkhiv-kursa-valyut/json/', { signal: AbortSignal.timeout(4000) })
-      if (!response.ok) throw new Error('Currency provider failed')
-      const data: unknown = await response.json()
-      if (!Array.isArray(data)) throw new Error('Invalid currency response')
-      const usd = data.find(item => item?.Ccy === 'USD')
-      const rate = Number(usd?.Rate)
-      if (!valid(rate)) throw new Error('USD unavailable')
-      return { rate, source: 'CBU.uz', timestamp: new Date().toISOString(), expires: Date.now() + 600_000 }
-    } catch {
-      const response = await fetch('https://api.exchangerate-api.com/v4/latest/USD', { signal: AbortSignal.timeout(4000) })
-      if (!response.ok) throw new Error('Currency provider failed')
-      const data = await response.json()
-      if ((data.base && data.base !== 'USD') || !valid(data.rates?.UZS)) throw new Error('USD unavailable')
-      return { rate: data.rates.UZS as number, source: 'exchangerate-api.com', timestamp: new Date().toISOString(), expires: Date.now() + 600_000 }
-    }
-  })().then(result => { cached = result; return result }).finally(() => { pending = null })
-  return pending
+const tashkentDate = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'Asia/Tashkent',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+})
+
+export class CbuRateUnavailable extends Error {
+  constructor() {
+    super('CBU USD rate unavailable')
+  }
+}
+
+export async function exchangeRate(now = new Date()) {
+  const asOf = tashkentDate.format(now)
+  try {
+    const response = await fetch(`https://cbu.uz/ru/arkhiv-kursov-valyut/json/USD/${asOf}/`, {
+      headers: { Accept: 'application/json' },
+      cache: 'no-store',
+      redirect: 'error',
+      signal: AbortSignal.timeout(4000),
+    })
+    if (!response.ok) throw new CbuRateUnavailable()
+    const rows: unknown = await response.json()
+    if (!Array.isArray(rows) || rows.length !== 1) throw new CbuRateUnavailable()
+    const row = rows[0]
+    if (row?.Ccy !== 'USD' || (row.Code !== '840' && row.Code !== 840) ||
+        (row.Nominal !== '1' && row.Nominal !== 1) ||
+        typeof row.Rate !== 'string' || !/^\d+(?:\.\d{1,4})?$/.test(row.Rate) ||
+        typeof row.Date !== 'string') throw new CbuRateUnavailable()
+
+    const rate = Number(row.Rate)
+    const date = /^(\d{2})\.(\d{2})\.([1-9]\d{3})$/.exec(row.Date)
+    if (!(rate > 0 && rate < 1_000_000_000) || !date) throw new CbuRateUnavailable()
+    const effectiveDate = `${date[3]}-${date[2]}-${date[1]}`
+    const parsedDate = new Date(effectiveDate + 'T00:00:00Z')
+    if (!Number.isFinite(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== effectiveDate ||
+        effectiveDate > asOf) throw new CbuRateUnavailable()
+
+    // The date-specific archive carries forward the last effective rate on non-publication days.
+    return { rate, source: 'CBU.uz', effectiveDate, timestamp: now.toISOString() }
+  } catch {
+    throw new CbuRateUnavailable()
+  }
 }
