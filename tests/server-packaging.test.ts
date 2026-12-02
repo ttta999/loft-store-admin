@@ -1,10 +1,36 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import ts from 'typescript'
+
+test('Vercel root TypeScript options type-check all API entrypoints', async () => {
+  const root = fileURLToPath(new URL('../', import.meta.url))
+  const config = ts.readConfigFile(join(root, 'tsconfig.json'), ts.sys.readFile)
+  assert.equal(config.error, undefined)
+  const { options, errors } = ts.convertCompilerOptionsFromJson(config.config.compilerOptions, root)
+  const entrypoints = (await readdir(join(root, 'api')))
+    .filter(file => file.endsWith('.ts'))
+    .map(file => join(root, 'api', file))
+  assert.ok(entrypoints.length > 0)
+
+  // Vercel discovers functions separately and reads compilerOptions from the root config.
+  const program = ts.createProgram(entrypoints, { ...options, noEmit: true })
+  const sources = program.getSourceFiles().filter(file => !file.isDeclarationFile && !program.isSourceFileFromExternalLibrary(file))
+  const diagnostics = [
+    ...errors,
+    ...program.getOptionsDiagnostics(),
+    ...program.getGlobalDiagnostics(),
+    ...sources.flatMap(file => [...program.getSyntacticDiagnostics(file), ...program.getSemanticDiagnostics(file)]),
+  ]
+  assert.equal(ts.formatDiagnostics(diagnostics, {
+    getCanonicalFileName: filename => filename,
+    getCurrentDirectory: () => root,
+    getNewLine: () => '\n',
+  }), '')
+})
 
 test('emitted server entrypoints load their emitted JS dependencies and reject unauthenticated requests', async () => {
   const repo=fileURLToPath(new URL('../',import.meta.url)), root=await mkdtemp(join(tmpdir(),'loft-admin-packaging-'))
