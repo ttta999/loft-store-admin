@@ -2,7 +2,8 @@
   "git": {
     "deploymentEnabled": {
       "security/phase-2-2-1-supabase-api-keys": false,
-      "fix/admin-cbu-exchange-rate": false
+      "fix/admin-cbu-exchange-rate": false,
+      "fix/admin-vercel-node-types": false
     }
   },
   "rewrites": [
