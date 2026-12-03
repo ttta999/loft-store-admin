@@ -1,3 +1,4 @@
+import { authFailure } from './authFeedback'
 import { detachAdminSession, isAdminSessionCurrent, prepareAdminLogin, supabase } from './supabase'
 
 export interface MfaStep {
@@ -31,10 +32,12 @@ async function prepareSecondFactor(): Promise<MfaStep | undefined> {
   return { factorId: approved.id }
 }
 
-export const login = async (email: string, password: string): Promise<LoginResult> => {
+export const login = async (email: string, password: string, captchaToken?: string): Promise<LoginResult> => {
   try {
     prepareAdminLogin()
-    const { error } = await supabase.auth.signInWithPassword({ email, password })
+    const { error } = await supabase.auth.signInWithPassword({ email, password, options: { captchaToken } })
+    if (authFailure(error) === 'rate-limited') return { success: false, error: 'Слишком много попыток. Попробуйте позже.' }
+    if (authFailure(error) === 'captcha') return { success: false, error: 'Повторите проверку безопасности' }
     if (error || !isAdminSessionCurrent()) return { success: false, error: 'Неверный email или пароль' }
     const mfa = await prepareSecondFactor()
     if (mfa) return { success: true, mfa }
@@ -49,6 +52,7 @@ export const login = async (email: string, password: string): Promise<LoginResul
 export const verifySecondFactor = async (factorId: string, code: string) => {
   if (!/^\d{6}$/.test(code)) throw new Error('Введите шестизначный код из приложения-аутентификатора')
   const { error } = await supabase.auth.mfa.challengeAndVerify({ factorId, code })
+  if (authFailure(error) === 'rate-limited') throw new Error('Слишком много попыток. Попробуйте позже.')
   if (error) throw new Error('Код не подошёл. Проверьте код и попробуйте ещё раз.')
   const { data: admin, error: roleError } = await supabase.rpc('store_is_admin')
   if (roleError || admin !== true) throw new Error('Нет доступа к админке')

@@ -12,14 +12,14 @@ test('MFA login challenges only an owner-approved verified factor',async()=> {
   try {
     await writeFile(join(root,'package.json'),'{"type":"module"}')
     await writeFile(join(root,'supabase.js'),`
-      export const state={member:true,required:true,verified:false,approved:'existing-factor',level:'aal1',allowed:false,enrollments:0,signedOut:0,revocations:0,failedRevocation:false,current:true,revocationGate:null};
+      export const state={member:true,required:true,verified:false,approved:'existing-factor',level:'aal1',allowed:false,enrollments:0,signedOut:0,revocations:0,failedRevocation:false,current:true,revocationGate:null,signInError:null,captcha:null};
       export const detachAdminSession=()=>{state.signedOut++;state.current=false;return 'fixture-token-'+state.signedOut};
       export const prepareAdminLogin=()=>{state.current=true};
       export const isAdminSessionCurrent=()=>state.current;
       export const supabase={
         rpc:async name=>({data:name==='store_admin_auth_state'?{isAdmin:state.member,mfaRequired:state.required,factorId:state.approved}:state.allowed,error:null}),
         auth:{
-          signInWithPassword:async()=>({data:{user:{id:'admin-fixture'}},error:null}),
+          signInWithPassword:async({options})=>{state.captcha=options?.captchaToken;return {data:{user:{id:'admin-fixture'}},error:state.signInError}},
           signOut:async()=>{state.signedOut++;return {error:null}},
           admin:{signOut:async()=>{state.revocations++;await state.revocationGate;return {error:state.failedRevocation?{status:503}:null}}},
           getUser:async()=>({data:{user:{id:'admin-fixture'}},error:null}),
@@ -33,10 +33,17 @@ test('MFA login challenges only an owner-approved verified factor',async()=> {
         }
       };
     `)
-    const source=(await readFile(join(repo,'src/lib/auth.ts'),'utf8')).replace("from './supabase'","from './supabase.js'")
+    const feedback=await readFile(join(repo,'src/lib/authFeedback.ts'),'utf8')
+    await writeFile(join(root,'authFeedback.js'),ts.transpileModule(feedback,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2023}}).outputText)
+    const source=(await readFile(join(repo,'src/lib/auth.ts'),'utf8')).replace("from './supabase'","from './supabase.js'").replace("from './authFeedback'","from './authFeedback.js'")
     await writeFile(join(root,'auth.js'),ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2023}}).outputText)
     const auth=await import(pathToFileURL(join(root,'auth.js')).href)
     const {state}=await import(pathToFileURL(join(root,'supabase.js')).href)
+    state.signInError={status:429}
+    const limited=await auth.login('admin@example.test','test-password','turnstile-fixture')
+    assert.deepEqual(limited,{success:false,error:'Слишком много попыток. Попробуйте позже.'})
+    assert.equal(state.captcha,'turnstile-fixture')
+    state.signInError=null
     const enrolled=await auth.login('admin@example.test','test-password')
     assert.equal(enrolled.success,false)
     assert.equal(state.enrollments,0)

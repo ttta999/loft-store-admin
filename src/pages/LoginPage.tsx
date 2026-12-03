@@ -1,7 +1,9 @@
+import TurnstileField from '../components/TurnstileField'
+import { recoveryEnabled, turnstileSiteKey } from '../lib/adminAuthConfig'
 import AdminLanguagePicker from '../components/AdminLanguagePicker'
 import {t,tx,uiError,useAdminLanguage} from '../lib/i18n'
-import { useState, useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useState, useEffect, useRef } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
 import { login, logout, verifySecondFactor } from '../lib/auth'
 import type { MfaStep } from '../lib/auth'
 import { Lock, Mail, Store, Eye, EyeOff, Save, Check } from 'lucide-react'
@@ -25,6 +27,18 @@ export default function LoginPage({ onLogin }: LoginPageProps) {
   const [loading, setLoading] = useState(false)
   const [mfa, setMfa] = useState<MfaStep | null>(null)
   const [code, setCode] = useState('')
+  const [captcha, setCaptcha] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
+  const submitting = useRef(false)
+
+  useEffect(() => {
+    try {
+      const result = sessionStorage.getItem('loft-password-change-result')
+      sessionStorage.removeItem('loft-password-change-result')
+      if (result === 'confirmed') toast.success(t('Пароль сохранён. Войдите заново с кодом TOTP.'))
+      if (result === 'review') toast.warning(t('Пароль сохранён. Серверный отзыв всех сессий не подтверждён. Свяжитесь с владельцем.'))
+    } catch { /* Storage is optional. */ }
+  }, [])
 
   // ✅ КЕШ: восстанавливаем запомненный email при открытии страницы
   useEffect(() => {
@@ -43,11 +57,14 @@ export default function LoginPage({ onLogin }: LoginPageProps) {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (loading) return
+    if (submitting.current || (!mfa && turnstileSiteKey && !captcha)) return
+    submitting.current = true
+    const usingPassword = !mfa
+    if (usingPassword) setCaptcha(null)
     setLoading(true)
 
     try {
-      const result = mfa ? (await verifySecondFactor(mfa.factorId, code), { success: true } as const) : await login(email, password)
+      const result = mfa ? (await verifySecondFactor(mfa.factorId, code), { success: true } as const) : await login(email, password, captcha ?? undefined)
       if (result.success && 'mfa' in result && result.mfa) {
         setPassword('')
         setMfa(result.mfa)
@@ -79,6 +96,8 @@ export default function LoginPage({ onLogin }: LoginPageProps) {
     } catch (error) {
       toast.error(uiError(mfa && error instanceof Error ? error.message : 'Ошибка при входе'))
     } finally {
+      submitting.current = false
+      if (usingPassword) setAttempt(value => value + 1)
       setLoading(false)
     }
   }
@@ -219,11 +238,15 @@ export default function LoginPage({ onLogin }: LoginPageProps) {
 
             )}
 
+            {!mfa && (turnstileSiteKey || recoveryEnabled) && <div className="px-4 pb-3 space-y-3">
+              <TurnstileField action="admin-login" attempt={attempt} onToken={setCaptcha} />
+              {recoveryEnabled && <Link to="/auth/recover" className="text-sm text-[#1B2A4A] dark:text-gold underline">{t('Забыли пароль?')}</Link>}
+            </div>}
             {/* ✅ Кнопка входа */}
             <div className="p-3 border-t border-[#E8E2D5] dark:border-dark-border bg-[#F5F1E8]/60 dark:bg-dark-accent/40">
               <button
                 type="submit"
-                disabled={loading}
+                disabled={loading || (!mfa && Boolean(turnstileSiteKey) && !captcha)}
                 className={`w-full py-3 rounded-xl font-bold flex items-center justify-center gap-2 transition-colors ${
                   loading
                     ? 'bg-[#E8E2D5] dark:bg-dark-accent text-[#8A8275] dark:text-gray-500 cursor-not-allowed'

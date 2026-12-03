@@ -16,7 +16,7 @@ let accessToken: string | null = null
 const invalidationListeners = new Set<() => void>()
 
 export const supabase = createClient(supabaseUrl, supabasePublicKey, {
-  auth: { storageKey, storage: sessionBoundary.storage },
+  auth: { storageKey, storage: sessionBoundary.storage, detectSessionInUrl: false },
   global: { fetch: createDataFetch(invalidateAllCaches, () => cacheUserId || 'anonymous') },
 })
 export const getAdminCacheScope = () => cacheUserId || 'anonymous'

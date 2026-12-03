@@ -1,3 +1,5 @@
+import { ChangePasswordPage, RequestPasswordPage, ResetPasswordPage } from './pages/PasswordPage'
+import { passwordChangeEnabled, recoveryEnabled } from './lib/adminAuthConfig'
 import {hasDirtyAdminForms} from './lib/adminNavigation'
 import {setLanguageScope,useAdminLanguage} from './lib/i18n'
 import PageSkeleton from './components/PageSkeleton'
@@ -72,7 +74,10 @@ export default function App() {
       <AppToaster />
       <AnimatedRoutes>
         <Route path="/login" element={<LoginPage onLogin={() => {}} />} />
+        <Route path="/auth/recover" element={recoveryEnabled ? <RequestPasswordPage /> : <Navigate to="/login" replace />} />
+        <Route path="/auth/reset" element={recoveryEnabled ? <ResetPasswordPage /> : <Navigate to="/login" replace />} />
         <Route element={<ProtectedLayout/>}>
+        <Route path="/auth/password" element={passwordChangeEnabled ? <ChangePasswordPage /> : <Navigate to="/settings" replace />} />
         <Route path="/catalog" element={<CatalogMenuPage/>}/>
         <Route path="/campaigns" element={<CampaignsPage />}/>
         <Route path="/size-charts" element={<SizeChartsPage />}/>

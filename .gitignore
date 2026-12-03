@@ -25,6 +25,7 @@ dist-ssr
 
 playwright-report/
 test-results/
+test-results-auth/
 
 # Server credentials must never be committed or exposed to Vite.
 .env
