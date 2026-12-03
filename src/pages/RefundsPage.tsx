@@ -1,3 +1,4 @@
+import ProtectedFile from '../components/ProtectedFile'
 import AdminHeaderActions from '../components/AdminPageHeader'
 import {ContentSkeleton} from '../components/PageSkeleton'
 import {adminDateTime} from '../lib/adminDateTime'
@@ -32,7 +33,7 @@ function RefundDetail({r,userId,onSaved}:{r:any,userId:string,onSaved:(action?:s
 
  const o=r.orders || {};const navigate=useNavigate()
  const [amount,setAmount]=useState('');const [currency,setCurrency]=useState('UZS');const [comment,setComment]=useState('')
- const [history,setHistory]=useState<any[]>([]);const [receipt,setReceipt]=useState<string|null>(null);const [proof,setProof]=useState<string|null>(null)
+ const [history,setHistory]=useState<any[]>([])
  const [confirmOpen,setConfirmOpen]=useState(false);const [busy,setBusy]=useState(false);const [confirmed,setConfirmed]=useState(false);const [message,setMessage]=useState('')
  const [instructionsOpen,setInstructionsOpen]=useState(false)
  const [attachedFile,setAttachedFile]=useState<File|null>(null)
@@ -41,7 +42,7 @@ function RefundDetail({r,userId,onSaved}:{r:any,userId:string,onSaved:(action?:s
  const operation=useRef<{signature:string,key:string}|null>(null)
  const uploaded=useRef<{file:File,path:string}|null>(null)
  const mine=r.assigned_to===userId;const closed=r.status==='Возврат выполнен'
- useEffect(()=>{let active=true;void getRefundDetail(r).then(data=>{if(active){setHistory(data.history);setReceipt(data.receipt);setProof(data.proof)}}).catch(()=>{if(active)toast.error(uiError('Не удалось загрузить документы возврата'))});return()=>{active=false}},[r.id,r.updated_at])
+ useEffect(()=>{let active=true;void getRefundDetail(r).then(data=>{if(active){setHistory(data.history)}}).catch(()=>{if(active)toast.error(uiError('Не удалось загрузить документы возврата'))});return()=>{active=false}},[r.id,r.updated_at])
  const run=async(action:string,extra:Record<string,unknown>={})=>{
   if(processing.current)return
   processing.current=true;setBusy(true)
@@ -65,10 +66,10 @@ function RefundDetail({r,userId,onSaved}:{r:any,userId:string,onSaved:(action?:s
    <InfoMini icon={<User size={14}/>} label={t("Клиент")}><p>{o.client_name || t("Имя не указано")} · {o.client_phone || t("Телефон не указан")}</p><p className="text-[#8A8275] dark:text-gray-300 mt-1">Telegram: {o.user_chat_id||o.user_id}</p></InfoMini>
    <InfoMini icon={<Undo2 size={14}/>} label={t("Отмена")}><p>{tx(cancellationSource(r.cancelled_by))}</p><p className="text-[#8A8275] dark:text-gray-300 mt-1">{r.reason||o.cancellation_reason || t("Причина не сохранена")}</p></InfoMini>
    <InfoMini icon={<MapPin size={14}/>} label={t("Получение")}><p>{o.delivery_method==='pickup'?t("Самовывоз"):t("Доставка")}</p><p className="text-[#8A8275] dark:text-gray-300 mt-1">{o.delivery_address || t("ТЦ «Меркато», 2 этаж, магазин №34")}</p></InfoMini>
-   <InfoMini icon={<CreditCard size={14}/>} label={t("Фактически подтверждённая оплата")}><p>{o.payment_amount!=null?tx(formatMoney(o.payment_amount,o.payment_currency)):o.paid_at?tx(formatOrderMoney(o)):t("Сумма не подтверждена")}</p><p className="text-[#8A8275] dark:text-gray-300 mt-1">{o.payment_method==='upon_receipt'?t("При получении"):t("Переводом")} · {o.paid_at?adminDateTime(o.paid_at):t("Поступление не подтверждено")}</p>{receipt&&<a href={receipt} target="_blank" rel="noreferrer" className="inline-block mt-1 text-[#C9A961] font-bold hover:underline">{t("Оригинал подтверждения оплаты")}</a>}</InfoMini>
+   <InfoMini icon={<CreditCard size={14}/>} label={t("Фактически подтверждённая оплата")}><p>{o.payment_amount!=null?tx(formatMoney(o.payment_amount,o.payment_currency)):o.paid_at?tx(formatOrderMoney(o)):t("Сумма не подтверждена")}</p><p className="text-[#8A8275] dark:text-gray-300 mt-1">{o.payment_method==='upon_receipt'?t("При получении"):t("Переводом")} · {o.paid_at?adminDateTime(o.paid_at):t("Поступление не подтверждено")}</p>{o.payment_screenshot_url&&<ProtectedFile file={{kind:'receipt',id:o.id}} revision={o.payment_screenshot_url} target="_blank" rel="noreferrer" className="inline-block mt-1 text-[#C9A961] font-bold hover:underline">{t("Оригинал подтверждения оплаты")}</ProtectedFile>}</InfoMini>
    <InfoMini icon={<ShieldCheck size={14}/>} label={t("Ответственный менеджер")}><p>{r.assigned_to?(mine?t("Вы обрабатываете этот возврат"):t("Возврат обрабатывает другой менеджер")):t("Ответственный менеджер не назначен")}</p>{r.completed_at&&<p className="mt-1 text-[#8A8275] dark:text-gray-300">{t("Перевод подтверждён")}{' '}{adminDateTime(r.completed_at)} · {r.processed_by===userId?t("Вы"):t("Менеджер")}</p>}</InfoMini>
   </div>
-  <div className={`${card} p-4 flex flex-wrap items-center justify-between gap-3`}><div className="flex items-center gap-3"><span className="w-9 h-9 rounded-full bg-[#C9A961]/10 border border-[#C9A961]/30 flex items-center justify-center text-[#C9A961]"><Undo2 size={16}/></span><div><p className="text-[10px] font-bold uppercase tracking-wider text-[#8A8275] dark:text-gray-300">{t("Сумма возврата")}</p><p className="text-base font-bold text-[#C9A961]">{tx(refundAmount(r))}</p></div></div>{proof&&<a href={proof} target="_blank" rel="noreferrer" className={button}><FileText size={14}/>{t("Квитанция обратного перевода")}</a>}</div>
+  <div className={`${card} p-4 flex flex-wrap items-center justify-between gap-3`}><div className="flex items-center gap-3"><span className="w-9 h-9 rounded-full bg-[#C9A961]/10 border border-[#C9A961]/30 flex items-center justify-center text-[#C9A961]"><Undo2 size={16}/></span><div><p className="text-[10px] font-bold uppercase tracking-wider text-[#8A8275] dark:text-gray-300">{t("Сумма возврата")}</p><p className="text-base font-bold text-[#C9A961]">{tx(refundAmount(r))}</p></div></div>{r.proof_url&&<ProtectedFile file={{kind:'refund',id:r.id}} revision={r.proof_url} target="_blank" rel="noreferrer" className={button}><FileText size={14}/>{t("Квитанция обратного перевода")}</ProtectedFile>}</div>
   {!closed&&!r.assigned_to&&<button className={button} disabled={busy} onClick={()=>void run('claim')}><ShieldCheck size={14}/>{t("Взять в работу")}</button>}
   {mine&&!closed&&<div className={`${card} p-4 space-y-3`}>
    {(r.status==='Проверка платежа'||r.status==='Возврат не требуется')&&<>

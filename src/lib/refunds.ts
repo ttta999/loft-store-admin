@@ -1,4 +1,4 @@
-import { supabase, privateFile, getAdminCacheScope } from './supabase'
+import { supabase, getAdminCacheScope } from './supabase'
 import { refundsCacheApi } from './cache'
 import { dataCache } from './resourceCache'
 
@@ -23,14 +23,10 @@ export async function getRefunds(force = false): Promise<any[]> {
 export async function getRefundDetail(refund:any) {
   const scope=getAdminCacheScope()
   return dataCache.load(`admin:refunds:detail:${scope}:${refund.id}:${refund.updated_at||''}`,async()=>{
-    const [history,receipt,proof]=await Promise.all([
-      supabase.rpc('store_admin_refund_history',{p_id:refund.id}),
-      privateFile(refund.orders?.payment_screenshot_url,'payment-screenshots'),
-      privateFile(refund.proof_url,'refund-proofs'),
-    ])
+    const history=await supabase.rpc('store_admin_refund_history',{p_id:refund.id})
     if(history.error) throw history.error
     if(scope!==getAdminCacheScope()) throw new Error('Сеанс изменился')
-    return {history:history.data||[],receipt,proof}
+    return {history:history.data||[]}
   },60_000)
 }
 
@@ -51,4 +47,3 @@ export async function uploadRefundProof(refund:any, file:File) {
   // A failed RPC may be retried with this same path; never re-upload/overwrite bank proof.
   return `private:refund-proofs/${path}`
 }
-export {privateFile}
