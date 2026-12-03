@@ -14,7 +14,8 @@ export function createDataFetch(onMutation: () => void, getScope:()=>string=()=>
     if (table === 'rpc') {
       const response = await fetchScoped()
       const settingsRead=url.pathname.endsWith('/store_admin_reminder_settings')&&(()=>{try{return JSON.parse(String(init?.body||'{}')).p_value==null}catch{return false}})()
-      const readOnly = settingsRead || ['store_admin_campaign_audience', 'store_admin_campaign_tests', 'store_admin_tasks','store_admin_order_history','get_product_popularity', 'store_is_admin', 'store_admin_auth_state', 'store_available_sizes', 'store_product_available', 'store_admin_variants', 'store_admin_refunds', 'store_admin_refund_history'].includes(url.pathname.split('/').pop() || '')
+      // Session RPCs may update authorization state but never invalidate content caches.
+      const readOnly = settingsRead || ['store_admin_campaign_audience', 'store_admin_campaign_tests', 'store_admin_tasks','store_admin_order_history','get_product_popularity', 'store_is_admin', 'store_admin_auth_state', 'store_admin_begin_session', 'store_admin_session_status', 'store_admin_touch_session', 'store_available_sizes', 'store_product_available', 'store_admin_variants', 'store_admin_refunds', 'store_admin_refund_history'].includes(url.pathname.split('/').pop() || '')
       if (response.ok && !readOnly && method !== 'GET' && method !== 'HEAD') onMutation()
       return response
     }

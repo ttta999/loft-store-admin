@@ -1,11 +1,18 @@
+import { adminSessionLimitsEnabled } from './adminAuthConfig'
 import { authFailure } from './authFeedback'
-import { detachAdminSession, isAdminSessionCurrent, prepareAdminLogin, supabase } from './supabase'
+import { currentAdminSessionId, detachAdminSession, isAdminSessionCurrent, prepareAdminLogin, supabase } from './supabase'
 
 export interface MfaStep {
   factorId: string
 }
 
 type LoginResult = { success: true; mfa?: MfaStep } | { success: false; error: string }
+
+async function beginTrackedSession() {
+  if (!adminSessionLimitsEnabled) return
+  const { data, error } = await supabase.rpc('store_admin_begin_session')
+  if (error || data !== true) throw new Error('Войдите заново, чтобы открыть административную сессию.')
+}
 
 async function prepareSecondFactor(): Promise<MfaStep | undefined> {
   const { data: state, error: stateError } = await supabase.rpc('store_admin_auth_state')
@@ -26,6 +33,7 @@ async function prepareSecondFactor(): Promise<MfaStep | undefined> {
     throw new Error('Нет доступа к админке')
   }
   if (assurance.currentLevel === 'aal2') {
+    await beginTrackedSession()
     const { data: allowed, error } = await supabase.rpc('store_is_admin')
     if (!error && allowed === true) return undefined
   }
@@ -54,6 +62,7 @@ export const verifySecondFactor = async (factorId: string, code: string) => {
   const { error } = await supabase.auth.mfa.challengeAndVerify({ factorId, code })
   if (authFailure(error) === 'rate-limited') throw new Error('Слишком много попыток. Попробуйте позже.')
   if (error) throw new Error('Код не подошёл. Проверьте код и попробуйте ещё раз.')
+  await beginTrackedSession()
   const { data: admin, error: roleError } = await supabase.rpc('store_is_admin')
   if (roleError || admin !== true) throw new Error('Нет доступа к админке')
 }
@@ -91,9 +100,13 @@ export const logout = () => {
 export const getCurrentUser = async () => {
   try {
     if (!isAdminSessionCurrent()) return null
+    const sessionId = currentAdminSessionId()
     const { data: { user }, error } = await supabase.auth.getUser()
     if (error || !user) return null
     const { data: admin, error: roleError } = await supabase.rpc('store_is_admin')
+    if (adminSessionLimitsEnabled && !roleError && admin === false && sessionId && currentAdminSessionId() === sessionId) {
+      detachAdminSession()
+    }
     return isAdminSessionCurrent() && !roleError && admin === true ? user : null
   } catch { return null }
 }

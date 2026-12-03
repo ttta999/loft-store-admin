@@ -1,3 +1,4 @@
+import { useAdminSessionLimits } from './lib/useAdminSessionLimits'
 import { ChangePasswordPage, RequestPasswordPage, ResetPasswordPage } from './pages/PasswordPage'
 import { passwordChangeEnabled, recoveryEnabled } from './lib/adminAuthConfig'
 import {hasDirtyAdminForms} from './lib/adminNavigation'
@@ -22,6 +23,7 @@ function ProtectedLayout() {
 
  const [allowed,setAllowed]=useState<boolean|null>(null),[userId,setUserId]=useState<string|null>(null)
  const grant=useDashboardSession()
+ useAdminSessionLimits(allowed === true && grant?.id === userId)
  useAdminLive(allowed===true&&grant?.id===userId,userId)
  useEffect(()=>{
   let active=true,generation=0,running=false,again=false,last=0

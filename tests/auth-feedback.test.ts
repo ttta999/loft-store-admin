@@ -10,6 +10,7 @@ test('Auth errors distinguish rate limits, CAPTCHA and password-change errors', 
   assert.equal(authFailure({ code: 'weak_password' }), 'weak-password')
   assert.equal(authFailure({ code: 'reauthentication_needed' }), 'reauthentication')
   assert.equal(authFailure({ code: 'current_password_mismatch' }), 'credentials')
+  assert.equal(authFailure({ code: 'current_password_invalid' }), 'credentials')
 })
 
 test('reset links accept exactly one GoTrue recovery hash from the URL fragment', () => {

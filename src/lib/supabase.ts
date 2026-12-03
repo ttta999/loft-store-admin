@@ -4,7 +4,7 @@ import { readAll } from './readAll'
 import { createDataFetch } from './dataFetch'
 import { invalidateAllCaches } from './cache'
 import { createClient } from '@supabase/supabase-js'
-import { createAdminSessionBoundary } from './adminSessionBoundary'
+import { createAdminSessionBoundary, sessionIdentifier } from './adminSessionBoundary'
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
 const supabasePublicKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? import.meta.env.VITE_SUPABASE_ANON_KEY
@@ -21,6 +21,7 @@ export const supabase = createClient(supabaseUrl, supabasePublicKey, {
 })
 export const getAdminCacheScope = () => cacheUserId || 'anonymous'
 export const isAdminSessionCurrent = sessionBoundary.current
+export const currentAdminSessionId = () => sessionIdentifier(accessToken ?? undefined)
 export function onAdminSessionInvalidated(listener: () => void) {
   invalidationListeners.add(listener)
   return () => { invalidationListeners.delete(listener) }

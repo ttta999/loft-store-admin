@@ -14,6 +14,7 @@ export default defineConfig({
       VITE_TURNSTILE_SITE_KEY: 'fixture-site-key',
       VITE_ADMIN_PASSWORD_RECOVERY: 'true',
       VITE_ADMIN_PASSWORD_CHANGE: 'true',
+      VITE_ADMIN_SESSION_LIMITS: 'true',
     },
   },
   projects: [

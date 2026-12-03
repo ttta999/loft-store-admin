@@ -5,15 +5,22 @@ import { requireAuth } from './auth'
 
 type PasswordUpdate = { error: ReturnType<typeof authFailure> } | { revoked: boolean }
 
-async function verifyApprovedFactor(client: typeof supabase, totp: string) {
+async function verifyApprovedFactor(client: typeof supabase, totp: string, recovery = false) {
   if (!/^\d{6}$/.test(totp)) throw new Error('Введите шестизначный код из приложения-аутентификатора')
   const { data: state, error: stateError } = await client.rpc('store_admin_auth_state')
   if (stateError || state?.isAdmin !== true || typeof state.factorId !== 'string') throw new Error('Нет доступа к админке')
   const { error } = await client.auth.mfa.challengeAndVerify({ factorId: state.factorId, code: totp })
   if (authFailure(error) === 'rate-limited') throw new Error('Слишком много попыток. Попробуйте позже.')
   if (error) throw new Error('Код не подошёл. Проверьте код и попробуйте ещё раз.')
-  const { data: allowed, error: checkError } = await client.rpc('store_is_admin')
-  if (checkError || allowed !== true) throw new Error('Нет доступа к админке')
+  if (recovery) {
+    // Recovery may change this account in Auth after MFA, while the
+    // Admin workspace admits only sessions started with a password.
+    const { data, error: assuranceError } = await client.auth.mfa.getAuthenticatorAssuranceLevel()
+    if (assuranceError || data?.currentLevel !== 'aal2') throw new Error('Нет доступа к админке')
+  } else {
+    const { data: allowed, error: checkError } = await client.rpc('store_is_admin')
+    if (checkError || allowed !== true) throw new Error('Нет доступа к админке')
+  }
 }
 
 export function createRecoveryClient() {
@@ -33,7 +40,7 @@ export async function requestPasswordRecovery(email: string, captchaToken?: stri
 }
 
 export async function resetRecoveredPassword(client: ReturnType<typeof createRecoveryClient>, password: string, totp: string): Promise<PasswordUpdate> {
-  await verifyApprovedFactor(client, totp)
+  await verifyApprovedFactor(client, totp, true)
   const { error } = await client.auth.updateUser({ password })
   if (error) return { error: authFailure(error) }
   const { error: signOutError } = await client.auth.signOut({ scope: 'global' })

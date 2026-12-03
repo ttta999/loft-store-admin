@@ -1,5 +1,6 @@
 import type {ru} from './ru'
 export const uz:Record<keyof typeof ru,string> = {
+  'Войдите заново, чтобы открыть административную сессию.': 'Administrator seansini ochish uchun qayta kiring.',
   "Повторить проверку безопасности": "Xavfsizlik tekshiruvini takrorlash",
   "Слишком много попыток. Попробуйте позже.": "Urinishlar soni oshib ketdi. Keyinroq qayta urinib ko‘ring.",
   "Повторите проверку безопасности": "Xavfsizlik tekshiruvini takrorlang",

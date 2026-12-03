@@ -1,4 +1,4 @@
-function sessionIdentifier(accessToken: string | undefined) {
+export function sessionIdentifier(accessToken: string | undefined) {
   try {
     const payload = accessToken?.split('.')[1]?.replace(/-/g, '+').replace(/_/g, '/')
     const id: unknown = payload ? JSON.parse(atob(payload)).session_id : null

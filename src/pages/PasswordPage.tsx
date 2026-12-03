@@ -17,9 +17,12 @@ const primary = 'w-full rounded-xl bg-[#1B2A4A] dark:bg-gold text-white dark:tex
 
 function Panel({ title, children, back = '/login' }: { title: string; children: ReactNode; back?: string }) {
   useAdminLanguage()
-  return <main className="min-h-screen bg-[#F5F1E8] dark:bg-dark-bg grid place-items-center p-4">
-    <section className="w-full max-w-md rounded-2xl bg-[#FBF9F4] dark:bg-dark-card border border-[#E8E2D5] dark:border-dark-border p-5 space-y-4 text-[#1B2A4A] dark:text-white">
-      <div className="flex items-center gap-3"><Lock size={19}/><h1 className="text-xl font-bold">{title}</h1></div>
+  return <main className="min-h-screen bg-[#F5F1E8] dark:bg-dark-bg flex items-center justify-center p-4">
+    <section className="w-full min-w-0 max-w-md rounded-2xl bg-[#FBF9F4] dark:bg-dark-card border border-[#E8E2D5] dark:border-dark-border p-5 space-y-4 text-[#1B2A4A] dark:text-white">
+      <div className="flex items-center gap-3">
+        <span className="w-10 h-10 shrink-0 rounded-full bg-[#1B2A4A] dark:bg-gold text-white dark:text-[#1B2A4A] grid place-items-center"><Lock size={18}/></span>
+        <div><p className="text-xs font-semibold text-[#6D6457] dark:text-gray-300">LOFT Admin</p><h1 className="text-xl font-bold">{title}</h1></div>
+      </div>
       {children}
       <Link to={back} className="text-sm underline">{t('Назад')}</Link>
       <AdminLanguagePicker />

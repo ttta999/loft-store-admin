@@ -1,0 +1,9 @@
+# LOFT Admin — ручная настройка Cloudflare Turnstile
+
+1. Создайте отдельный managed widget для LOFT Admin. Production hostname — только `loft-store-admin.vercel.app`. Для тестовой сборки используйте отдельный виджет и точный тестовый hostname или официальные тестовые ключи. Никогда не ставьте тестовые ключи в production.
+2. В согласованной будущей staged-сборке передайте публичный **Site Key** через `VITE_TURNSTILE_SITE_KEY`. Секрет виджета сохраните у владельца для ввода только в **Supabase → Authentication → Attack Protection**. Сборка Vite, переменные браузера и Git секрет не получают.
+3. Сверьте CSP. Скрипт, iframe и соединения Turnstile разрешаются только для `https://challenges.cloudflare.com`. Тестируйте в Safari, Chromium и на узком мобильном экране. Проверьте, что при истёкшем или уже использованном токене форма запрашивает новый, TOTP остаётся отдельным шагом и при блокировке скрипта вход через эту форму не отправляется.
+4. Пройдите вход и восстановление в изолированном контуре сначала с тестовыми ключами, затем с отдельным настоящим виджетом тестового домена. В production активируйте **Enable CAPTCHA protection** только после отдельного разрешения, когда совместимая сборка на каноническом домене и подтверждена безопасная цель отката. На каноническом домене повторите вход с TOTP и контроль восстановления.
+5. Если что-то пошло не так, используйте совместимую сборку отката. Если доступна только прежняя сборка без `captchaToken`, требуется отдельное решение владельца об отключении hosted CAPTCHA перед таким откатом. Настройки Supabase не откатываются вместе с Vercel.
+
+[Hostname management](https://developers.cloudflare.com/turnstile/additional-configuration/hostname-management/) · [Тестовые ключи](https://developers.cloudflare.com/turnstile/troubleshooting/testing/) · [CSP](https://developers.cloudflare.com/turnstile/reference/content-security-policy/) · [Supabase CAPTCHA](https://supabase.com/docs/guides/auth/auth-captcha)
