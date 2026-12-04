@@ -30,6 +30,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if(limitError || !limited) return res.status(429).json({error:'Подождите немного и повторите отправку'})
     const requestKey = typeof req.body?.requestKey === 'string' && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(req.body.requestKey) ? req.body.requestKey : randomUUID()
     const cleanMessage = message.replace(/<\/?(?:b|i|u|s|code|pre)>/g,'')
+    // Revalidate after the customer lookup and rate limit, immediately before
+    // accepting the privileged action. A session can expire during either call.
+    const { data: canQueue, error: sessionError } = await db.rpc('store_is_admin')
+    if (sessionError || canQueue !== true) return res.status(403).json({ error: 'Нет доступа' })
     const { data: event, error: queueError } = await service.rpc('store_queue_admin_message', { p_actor: user.id, p_user: String(chatId), p_message: cleanMessage, p_key: requestKey })
     if (queueError || !event?.id) return res.status(503).json({ error: 'Уведомления временно недоступны' })
     if (event.user_id !== String(chatId) || event.payload?.message !== cleanMessage) return res.status(409).json({ error: 'Запрос сообщения уже использован' })

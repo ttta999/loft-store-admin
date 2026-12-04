@@ -1,3 +1,6 @@
+import { useAdminSessionLimits } from './lib/useAdminSessionLimits'
+import { ChangePasswordPage, RequestPasswordPage, ResetPasswordPage } from './pages/PasswordPage'
+import { passwordChangeEnabled, recoveryEnabled } from './lib/adminAuthConfig'
 import {hasDirtyAdminForms} from './lib/adminNavigation'
 import {setLanguageScope,useAdminLanguage} from './lib/i18n'
 import PageSkeleton from './components/PageSkeleton'
@@ -20,6 +23,7 @@ function ProtectedLayout() {
 
  const [allowed,setAllowed]=useState<boolean|null>(null),[userId,setUserId]=useState<string|null>(null)
  const grant=useDashboardSession()
+ useAdminSessionLimits(allowed === true && grant?.id === userId)
  useAdminLive(allowed===true&&grant?.id===userId,userId)
  useEffect(()=>{
   let active=true,generation=0,running=false,again=false,last=0
@@ -72,7 +76,10 @@ export default function App() {
       <AppToaster />
       <AnimatedRoutes>
         <Route path="/login" element={<LoginPage onLogin={() => {}} />} />
+        <Route path="/auth/recover" element={recoveryEnabled ? <RequestPasswordPage /> : <Navigate to="/login" replace />} />
+        <Route path="/auth/reset" element={recoveryEnabled ? <ResetPasswordPage /> : <Navigate to="/login" replace />} />
         <Route element={<ProtectedLayout/>}>
+        <Route path="/auth/password" element={passwordChangeEnabled ? <ChangePasswordPage /> : <Navigate to="/settings" replace />} />
         <Route path="/catalog" element={<CatalogMenuPage/>}/>
         <Route path="/campaigns" element={<CampaignsPage />}/>
         <Route path="/size-charts" element={<SizeChartsPage />}/>

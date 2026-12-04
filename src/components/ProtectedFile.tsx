@@ -1,16 +1,85 @@
-import {t,useAdminLanguage} from '../lib/i18n'
-import {useEffect,useRef,useState,type AnchorHTMLAttributes} from 'react'
-import {privateFile} from '../lib/supabase'
-export default function ProtectedFile({value,bucket,imageClassName,...props}:{value:string;bucket:string;imageClassName?:string}&Omit<AnchorHTMLAttributes<HTMLAnchorElement>,'href'>){
- useAdminLanguage()
+import { t, useAdminLanguage } from '../lib/i18n'
+import { useEffect, useRef, useState, type AnchorHTMLAttributes } from 'react'
+import { fetchPrivateFile, usePrivateFile, type PrivateFileRef } from '../lib/privateFile'
+import { onAdminSessionInvalidated } from '../lib/supabase'
+import PrivateFileRetry from './PrivateFileRetry'
 
- const [url,setUrl]=useState<string|null>(null),[failed,setFailed]=useState(false),host=useRef<HTMLSpanElement>(null),retry=useRef<()=>void>(()=>{})
- useEffect(()=>{let active=true,visible=false,running=false,last=0;setUrl(null);setFailed(false)
-  const load=async(force=false)=>{if(!active||!visible||running||document.hidden||(!force&&Date.now()-last<12*60000))return;running=true;try{const result=await privateFile(value,bucket,force);if(active){setUrl(result);setFailed(!result);last=result?Date.now():0}}catch{if(active)setFailed(true)}finally{running=false}}
-  retry.current=()=>void load(true)
-  const observer=new IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting)){visible=true;observer.disconnect();void load()}},{rootMargin:'100px'})
-  if(host.current){const rect=host.current.getBoundingClientRect();if(rect.width>0&&rect.height>0&&rect.bottom>=-100&&rect.top<=innerHeight+100){visible=true;void load()}else observer.observe(host.current)};const timer=setInterval(()=>void load(),60000),focus=()=>void load();window.addEventListener('focus',focus);document.addEventListener('visibilitychange',focus)
-  return()=>{active=false;observer.disconnect();clearInterval(timer);window.removeEventListener('focus',focus);document.removeEventListener('visibilitychange',focus)}
- },[value,bucket])
- return <span ref={host} className="inline-block">{url?<a {...props} href={url} target="_blank" rel="noopener noreferrer">{imageClassName?<img src={url} alt={props['aria-label'] || t("Фото товара")} className={imageClassName} loading="lazy" onError={()=>{setUrl(null);setFailed(true)}}/>:props.children}</a>:failed?<button type="button" aria-label={t("Повторить загрузку файла")} className="text-xs text-[#8A8275] dark:text-gray-400 underline" onClick={()=>retry.current()}>{t("Файл недоступен. Повторить")}</button>:<span className={imageClassName?`block ${imageClassName} bg-[#F5F1E8] dark:bg-dark-accent`:props.className} aria-label={t("Загрузка файла")}>{!imageClassName&&props.children}</span>}</span>
+export default function ProtectedFile({ file, revision, imageClassName, ...props }: {
+  file: PrivateFileRef
+  revision?: string | null
+  imageClassName?: string
+} & Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href'>) {
+  useAdminLanguage()
+  const host = useRef<HTMLSpanElement>(null)
+  const pending = useRef<AbortController | null>(null)
+  const [visible, setVisible] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const preview = usePrivateFile(imageClassName && visible ? file : null, revision)
+
+  useEffect(() => {
+    if (!imageClassName || !host.current) return
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) {
+        setVisible(true)
+        observer.disconnect()
+      }
+    }, { rootMargin: '100px' })
+    observer.observe(host.current)
+    return () => observer.disconnect()
+  }, [imageClassName])
+
+  const { kind, id } = file
+  const item = file.kind === 'order-photo' ? file.item : undefined
+  useEffect(() => {
+    setFailed(false)
+    return () => pending.current?.abort()
+  }, [kind, id, item, revision])
+
+  const open = async () => {
+    if (pending.current) return
+    // Open synchronously so Safari allows navigation after the authenticated fetch.
+    const tab = window.open('about:blank', '_blank')
+    if (!tab) { setFailed(true); return }
+    tab.opener = null
+    const controller = new AbortController()
+    pending.current = controller
+    const timeout = setTimeout(() => {
+      if (pending.current === controller) setFailed(true)
+      controller.abort()
+    }, 65_000)
+    const closeOnAbort = () => {
+      clearTimeout(timeout)
+      tab.close()
+      if (pending.current === controller) pending.current = null
+    }
+    controller.signal.addEventListener('abort', closeOnAbort, { once: true })
+    const unsubscribe = onAdminSessionInvalidated(() => controller.abort())
+    try {
+      const blob = await fetchPrivateFile(file, controller.signal)
+      if (controller.signal.aborted || tab.closed) { tab.close(); return }
+      const objectUrl = URL.createObjectURL(blob)
+      tab.location.replace(objectUrl)
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000)
+      setFailed(false)
+    } catch {
+      tab.close()
+      if (!controller.signal.aborted) setFailed(true)
+    } finally {
+      clearTimeout(timeout)
+      controller.signal.removeEventListener('abort', closeOnAbort)
+      unsubscribe()
+      if (pending.current === controller) pending.current = null
+    }
+  }
+
+  return <span ref={host} className="inline-block">
+    {preview.status === 'error' ? <PrivateFileRetry onRetry={preview.retry} />
+      : failed ? <PrivateFileRetry onRetry={() => void open()} />
+      : <a {...props} href="#" onClick={event => { event.preventDefault(); void open() }} onAuxClick={event => { if (event.button === 1) { event.preventDefault(); void open() } }}>
+        {imageClassName
+          ? preview.url ? <img src={preview.url} alt={props['aria-label'] || t("Фото товара")} className={imageClassName} loading="lazy" onError={preview.imageError} />
+            : <span className={`block ${imageClassName} bg-[#F5F1E8] dark:bg-dark-accent`} aria-label={props['aria-label'] || t("Загрузка файла")} />
+          : props.children}
+      </a>}
+  </span>
 }

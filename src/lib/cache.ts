@@ -26,6 +26,8 @@ export interface DailyStatsEntry {
 }
 
 export interface ProductStatsEntry {
+  image_order_id?: string
+  image_item_index?: number
   product_id: string
   product_name: string
   product_image?: string | null

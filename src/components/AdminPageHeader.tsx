@@ -1,3 +1,4 @@
+import { isAuthenticationScreen } from '../lib/adminAuthConfig'
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { ArrowLeft, Package, Globe, ShoppingBag, Layers, Tag, Ruler, Undo2, BarChart3, Send, Settings, Bell, Truck, Monitor, DollarSign, RefreshCw, LogOut, Check, AlertTriangle } from 'lucide-react'
@@ -104,7 +105,7 @@ export function AdminHeaderShell({ location, children }: { location: AdminLocati
     : pageIcons[pathname as keyof typeof pageIcons] || Settings
 
   return <HeaderSlot.Provider value={home ? null : slot}>
-    {pathname !== '/login' && <header data-admin-header className={`sticky top-0 z-20 border-b px-4 sm:px-6 ${home
+    {!isAuthenticationScreen(pathname) && <header data-admin-header className={`sticky top-0 z-20 border-b px-4 sm:px-6 ${home
       ? 'border-transparent bg-transparent shadow-none'
       : 'border-[#E8E2D5] bg-[#F5F1E8] dark:border-dark-border dark:bg-dark-bg'}`}>
       <div data-admin-heading className="admin-header-grid mx-auto max-w-6xl items-center text-[#1B2A4A] dark:text-white">

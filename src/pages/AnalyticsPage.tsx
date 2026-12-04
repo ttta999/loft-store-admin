@@ -1,3 +1,5 @@
+import PrivateFileRetry from '../components/PrivateFileRetry'
+import { usePrivateFile } from '../lib/privateFile'
 import AdminHeaderActions from '../components/AdminPageHeader'
 import {adminTime,adminDateTime} from '../lib/adminDateTime'
 import {createLocalDateKey,timestampDate} from '../lib/dateTime'
@@ -10,7 +12,7 @@ import { useAdminRefresh } from '../lib/adminLive'
 import { readAll } from '../lib/readAll'
 import { isConfirmedRevenue, confirmedRevenue, WORK_STATUSES } from '../lib/revenue'
 import { startTransition, useState, useEffect, useRef, useCallback } from 'react'
-import { supabase, privateFile, getAdminCacheScope } from '../lib/supabase'
+import { supabase, getAdminCacheScope } from '../lib/supabase'
 import {
   analyticsCacheApi,
   type AnalyticsPeriod,
@@ -104,23 +106,16 @@ function MiniStat({ icon, label, value, percent }: {
   )
 }
 
-function ProductThumbnail({ image, name }: { image?: string | null; name: string }) {
+function ProductThumbnail({ image, name, orderId, item }: { image?: string | null; name: string; orderId?: string; item?: number }) {
  useAdminLanguage()
 
   const [failed, setFailed] = useState(false)
   const protectedImage = image?.startsWith('private:') || image?.includes('/storage/v1/object/public/china-requests/')
-  const [signedUrl, setSignedUrl] = useState<string | null>(null)
-  useEffect(() => {
-    if (!protectedImage || !image) return
-    let active = true
-    void privateFile(image, 'china-requests').then(url => {
-      if (active) setSignedUrl(url)
-    }).catch(() => { if (active) setFailed(true) })
-    return () => { active = false }
-  }, [image, protectedImage])
-  const url = protectedImage ? signedUrl : image
+  const preview = usePrivateFile(protectedImage && orderId && typeof item === 'number' && Number.isInteger(item) ? { kind: 'order-photo', id: orderId, item } : null, image)
+  const url = protectedImage ? preview.url : image
+  if (preview.status === 'error') return <PrivateFileRetry onRetry={preview.retry} compact />
   return <div className="w-12 h-12 rounded-xl overflow-hidden flex-shrink-0 bg-[#F5F1E8] dark:bg-dark-accent border border-[#E8E2D5] dark:border-dark-border flex items-center justify-center">
-    {url && !failed ? <img src={url} alt={name} loading="lazy" referrerPolicy="no-referrer" className="w-full h-full object-cover" onError={() => setFailed(true)} /> : <Package size={20} className="text-[#8A8275] dark:text-gray-400" />}
+    {url && !failed ? <img src={url} alt={name} loading="lazy" referrerPolicy="no-referrer" className="w-full h-full object-cover" onError={protectedImage ? preview.imageError : () => setFailed(true)} /> : <Package size={20} className="text-[#8A8275] dark:text-gray-400" />}
   </div>
 }
 
@@ -206,7 +201,7 @@ async function computeAnalytics(selectedPeriod: AnalyticsPeriod, timeZone: strin
 
   valid.forEach((o: any) => {
     const items = typeof o.items === 'string' ? JSON.parse(o.items) : (o.items || [])
-    items.forEach((item: any) => {
+    items.forEach((item: any, itemIndex: number) => {
       const qty = item.quantity || 1
       const rev = (item.priceUsd || 0) * qty
       const productId = item.productId || item.id
@@ -218,6 +213,8 @@ async function computeAnalytics(selectedPeriod: AnalyticsPeriod, timeZone: strin
           product_id: productId,
           product_name: item.name,
           product_image: productMap[productId]?.images?.[0] || item.image || null,
+          image_order_id: o.id,
+          image_item_index: itemIndex,
           total_sold: 0,
           revenue: 0,
         }
@@ -593,7 +590,7 @@ export default function AnalyticsPage() {
                     }`}>
                       {index + 1}
                     </div>
-                    <ProductThumbnail key={product.product_image || product.product_id} image={product.product_image} name={product.product_name} />
+                    <ProductThumbnail key={product.product_image || product.product_id} image={product.product_image} name={product.product_name} orderId={product.image_order_id} item={product.image_item_index} />
                     <div className="flex-1 min-w-0">
                       <p className="text-sm font-bold text-[#1B2A4A] dark:text-white truncate">{product.product_name}</p>
                       <p className="text-xs text-[#8A8275] dark:text-gray-300 mt-0.5">{t("Продано:")}{' '}{product.total_sold} {' '}{t("шт.")}</p>

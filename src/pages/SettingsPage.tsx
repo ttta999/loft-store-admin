@@ -1,5 +1,6 @@
+import { passwordChangeEnabled } from '../lib/adminAuthConfig'
 import {useSearchParams} from 'react-router-dom'
-import {Truck,DollarSign,Tag,Bell,Palette} from 'lucide-react'
+import {Truck,DollarSign,Tag,Bell,Palette,Lock} from 'lucide-react'
 import {AdminMenuPage} from '../components/AdminMenu'
 import ReminderSettings from '../components/ReminderSettings'
 import PaymentCardsSettings from '../components/PaymentCardsSettings'
@@ -15,5 +16,6 @@ export default function SettingsPage(){
   {path:'/settings?section=sale',title:'Скидки',icon:<Tag size={20}/>},
   {path:'/settings?section=reminders',title:'Уведомления и напоминания',icon:<Bell size={20}/>},
   {path:'/settings?section=theme',title:'Язык и оформление',icon:<Palette size={20}/>},
+  ...(passwordChangeEnabled ? [{path:'/auth/password',title:'Смена пароля' as const,description:'Сменить пароль с подтверждением TOTP' as const,icon:<Lock size={20}/>}]:[]),
  ]}/>
 }

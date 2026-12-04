@@ -102,3 +102,20 @@ test('refund list/history reads keep page caches, while refund actions invalidat
   assert.equal(dataCache.get('admin:orders'),null)
  }finally{globalThis.fetch=original;dataCache.clear()}
 })
+
+test('session checks and activity stay live without invalidating content caches', async () => {
+  const original = globalThis.fetch
+  let calls = 0
+  let invalidations = 0
+  globalThis.fetch = async () => { calls++; return Response.json(true) }
+  const request = createDataFetch(() => { invalidations++ })
+  try {
+    for (const rpc of ['store_admin_begin_session', 'store_admin_session_status', 'store_admin_touch_session']) {
+      const url = 'https://fixture.test/rest/v1/rpc/' + rpc
+      await request(url, { method: 'POST' })
+      await request(url, { method: 'POST' })
+    }
+    assert.equal(calls, 6)
+    assert.equal(invalidations, 0)
+  } finally { globalThis.fetch = original }
+})

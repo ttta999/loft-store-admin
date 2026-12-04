@@ -1,3 +1,4 @@
+import { isAuthenticationScreen } from '../lib/adminAuthConfig'
 import { AdminHeaderShell } from './AdminPageHeader'
 import RouteErrorBoundary from './RouteErrorBoundary'
 import { rememberAdminOrigin, hasDirtyAdminForms, captureAdminScroll } from '../lib/adminNavigation'
@@ -80,7 +81,7 @@ export default function AnimatedRoutes({ children }: { children: ReactNode }) {
     historyIndex.current = index
     const samePage = displayed.pathname === location.pathname &&
       (location.pathname !== '/settings' || section(displayed.search) === section(location.search))
-    if (samePage || location.pathname === '/login' || displayed.pathname === '/login' ||
+    if (samePage || isAuthenticationScreen(location.pathname) || isAuthenticationScreen(displayed.pathname) ||
         matchMedia('(prefers-reduced-motion: reduce)').matches) {
       commit()
       return
@@ -158,7 +159,7 @@ export default function AnimatedRoutes({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location])
   return <AdminHeaderShell location={displayed}>
-    <div data-admin-page={displayed.pathname === '/login' ? undefined : ''}>
+    <div data-admin-page={isAuthenticationScreen(displayed.pathname) ? undefined : ''}>
       <Routes location={displayed}><Route element={<RouteFrame navigationType={frame.navigationType} />}>{children}</Route></Routes>
     </div>
   </AdminHeaderShell>

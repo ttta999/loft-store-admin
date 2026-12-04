@@ -1,10 +1,9 @@
 import { setDashboardSession } from './dashboardSession'
-import {dataCache} from './resourceCache'
 import { readAll } from './readAll'
 import { createDataFetch } from './dataFetch'
 import { invalidateAllCaches } from './cache'
 import { createClient } from '@supabase/supabase-js'
-import { createAdminSessionBoundary } from './adminSessionBoundary'
+import { createAdminSessionBoundary, sessionIdentifier } from './adminSessionBoundary'
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
 const supabasePublicKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? import.meta.env.VITE_SUPABASE_ANON_KEY
@@ -16,11 +15,12 @@ let accessToken: string | null = null
 const invalidationListeners = new Set<() => void>()
 
 export const supabase = createClient(supabaseUrl, supabasePublicKey, {
-  auth: { storageKey, storage: sessionBoundary.storage },
+  auth: { storageKey, storage: sessionBoundary.storage, detectSessionInUrl: false },
   global: { fetch: createDataFetch(invalidateAllCaches, () => cacheUserId || 'anonymous') },
 })
 export const getAdminCacheScope = () => cacheUserId || 'anonymous'
 export const isAdminSessionCurrent = sessionBoundary.current
+export const currentAdminSessionId = () => sessionIdentifier(accessToken ?? undefined)
 export function onAdminSessionInvalidated(listener: () => void) {
   invalidationListeners.add(listener)
   return () => { invalidationListeners.delete(listener) }
@@ -61,22 +61,6 @@ supabase.auth.onAuthStateChange((event, session) => {
   }
 })
 
-export async function privateFile(value: string | null, bucket: string, force=false) {
-  if (!value) return null
-  let path: string
-  const marker = `private:${bucket}/`
-  if (value.startsWith(marker)) path = value.slice(marker.length)
-  else {
-    try {
-      const url = new URL(value)
-      const prefix = `/storage/v1/object/public/${bucket}/`
-      if (url.origin !== new URL(supabaseUrl).origin || !url.pathname.startsWith(prefix)) return null
-      path = decodeURIComponent(url.pathname.slice(prefix.length))
-    } catch { return null }
-  }
-  return dataCache.load(`signed:${getAdminCacheScope()}:${bucket}:${path}`,async()=>{const {data,error}=await supabase.storage.from(bucket).createSignedUrl(path,900);if(error)return null;return data.signedUrl},12*60000,force)
-}
-
 export const getOrders = async () => {
   const { data, error } = await readAll(supabase.from('orders').select('*').order('created_at', { ascending: false }))
   
@@ -85,7 +69,7 @@ export const getOrders = async () => {
     throw error
   }
   
-  const itemsOf=(order:any):any[]=>{try{const value=typeof order.items==='string'?JSON.parse(order.items):order.items;return Array.isArray(value)?value.filter(i=>i&&typeof i==='object'):[]}catch{return []}}
+  const itemsOf=(order:any):any[]=>{try{const value=typeof order.items==='string'?JSON.parse(order.items):order.items;return Array.isArray(value)?value.map((item, index) => item && typeof item === 'object' ? {...item, _fileItemIndex:index} : null).filter(Boolean):[]}catch{return []}}
   const requestId=(order:any,item:any)=>item.specialRequestId || (item.isSpecialOrder ? order.special_order_id : null)
   const missing=[...new Set((data||[]).flatMap(order=>itemsOf(order).filter(item=>(item.isSpecialOrder||item.specialRequestId)&&!item.image).map(item=>String(requestId(order,item)||'')))).values()].filter(id=>/^[1-9][0-9]*$/.test(id))
   const photos=new Map<string,string>()

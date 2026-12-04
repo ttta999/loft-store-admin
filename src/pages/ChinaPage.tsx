@@ -334,7 +334,7 @@ export default function ChinaPage() {
                         {request.image_url && (
                           <InfoMini icon={<ImageIcon size={14} className="text-[#1B2A4A] dark:text-white" />} label={t("Фото товара")}>
                             <ProtectedFile
-                              value={request.image_url} bucket="china-requests" imageClassName="w-20 h-20 object-cover rounded-lg border border-[#E8E2D5] dark:border-dark-border hover:opacity-80 transition-opacity" aria-label={t("Фото товара")}
+                              file={{ kind: 'request', id: request.id }} revision={request.image_url} imageClassName="w-20 h-20 object-cover rounded-lg border border-[#E8E2D5] dark:border-dark-border hover:opacity-80 transition-opacity" aria-label={t("Фото товара")}
                               target="_blank"
                               rel="noopener noreferrer"
                               className="inline-block"

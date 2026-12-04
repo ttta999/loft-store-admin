@@ -430,7 +430,7 @@ export default function OrdersPage() {
                           <>
                             <span>·</span>
                             <ProtectedFile
-                              value={order.payment_screenshot_url} bucket="payment-screenshots"
+                              file={{ kind: 'receipt', id: order.id }} revision={order.payment_screenshot_url}
                               target="_blank"
                               rel="noopener noreferrer"
                               className="inline-flex items-center gap-1 text-green-700 dark:text-green-400 hover:underline font-medium"
@@ -445,7 +445,7 @@ export default function OrdersPage() {
                         )}
                       </p>
                       <p className="text-xs text-[#8A8275] dark:text-gray-300 mt-1">{order.client_phone}</p>
-                      <ul className="mt-2 space-y-1 text-sm text-[#1B2A4A] dark:text-white">{orderItems(order).map((item, index) => <li key={index} className="flex items-center gap-2">{(item.isSpecialOrder||item.specialRequestId)&&item.image&&<SpecialOrderPhoto item={item} size={40}/>}<span>{item.name || t("Товар")}{item.size ? ` · ${item.size}` : ''}{item.colorName ? ` · ${item.colorName}` : ''} × {item.quantity || 1}</span></li>)}</ul>
+                      <ul className="mt-2 space-y-1 text-sm text-[#1B2A4A] dark:text-white">{orderItems(order).map((item, index) => <li key={index} className="flex items-center gap-2">{(item.isSpecialOrder||item.specialRequestId)&&item.image&&<SpecialOrderPhoto orderId={order.id} item={item} size={40}/>}<span>{item.name || t("Товар")}{item.size ? ` · ${item.size}` : ''}{item.colorName ? ` · ${item.colorName}` : ''} × {item.quantity || 1}</span></li>)}</ul>
                     </div>
                     <div className="flex items-center gap-2 flex-shrink-0">
                       <button
@@ -580,7 +580,7 @@ export default function OrdersPage() {
                         {order.payment_screenshot_url && (
                           <InfoMini icon={<Camera size={14} className="text-[#1B2A4A] dark:text-white" />} label={t("Скриншот оплаты")}>
                             <ProtectedFile
-                              value={order.payment_screenshot_url} bucket="payment-screenshots"
+                              file={{ kind: 'receipt', id: order.id }} revision={order.payment_screenshot_url}
                               target="_blank"
                               rel="noopener noreferrer"
                               className="inline-flex items-center gap-1 text-green-700 dark:text-green-400 hover:underline font-medium"
@@ -597,7 +597,7 @@ export default function OrdersPage() {
                             <div key={idx} className="flex items-center gap-3 px-3 py-2">
                               {/* Миниатюра фото товара (заглушка для старых заказов без фото) */}
                               {item.image && (item.isSpecialOrder||item.specialRequestId) ? (
-                                <SpecialOrderPhoto item={item}/>
+                                <SpecialOrderPhoto orderId={order.id} item={item}/>
                               ) : item.image ? (
                                 <img
                                   src={item.image || undefined}

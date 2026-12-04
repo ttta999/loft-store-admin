@@ -52,3 +52,25 @@ test('empty custom claim returns queued without trying to deliver the notificati
  }
  try{const res=response();await handler(request(body),res as any);assert.equal(res.statusCode,202);assert.equal(sent,0);assert.equal(res.body.queued,true)}finally{globalThis.fetch=original}
 })
+
+test('manager notification fails closed when the session expires before the queue operation', async () => {
+  const original = globalThis.fetch
+  let successfulPolicyChecks = 0
+  let sideEffects = 0
+  globalThis.fetch = async input => {
+    const { pathname, hostname } = new URL(String(input))
+    if (pathname.endsWith('/auth/v1/user')) return Response.json({ id: 'fixture-admin' })
+    if (pathname.endsWith('/rpc/store_is_admin')) return Response.json(++successfulPolicyChecks === 1)
+    if (pathname.endsWith('/orders') || pathname.endsWith('/china_requests')) return Response.json([{ id: 1 }])
+    if (pathname.endsWith('/rpc/store_rate_limit')) return Response.json(true)
+    if (pathname.endsWith('/rpc/store_queue_admin_message') || hostname === 'api.telegram.org') sideEffects++
+    throw new Error('Unexpected request')
+  }
+  try {
+    const res = response()
+    await handler(request(body), res as any)
+    assert.equal(res.statusCode, 403)
+    assert.equal(successfulPolicyChecks, 2)
+    assert.equal(sideEffects, 0)
+  } finally { globalThis.fetch = original }
+})
