@@ -6,31 +6,42 @@ export type PrivateFileRef =
   | { kind: 'order-photo'; id: string | number; item: number }
 
 export function usePrivateFile(file: PrivateFileRef | null, revision?: string | null, local?: File | null) {
-  const [loaded, setLoaded] = useState<{ key: string; local: File | null | undefined; url: string } | null>(null)
+  const [attempt, setAttempt] = useState(0)
+  const [result, setResult] = useState<{ key: string; local: File | null | undefined; url: string | null } | null>(null)
   const kind = file?.kind
   const id = file?.id
   const item = file?.kind === 'order-photo' ? file.item : undefined
-  const key = JSON.stringify([kind, id, item, revision])
+  const key = JSON.stringify([kind, id, item, revision, attempt])
+  const enabled = Boolean(local || (kind && id != null))
   useEffect(() => {
+    if (!local && (!kind || id == null)) return
     const controller = new AbortController()
     let objectUrl: string | undefined
     const reset = () => {
       controller.abort()
       if (objectUrl) URL.revokeObjectURL(objectUrl)
     }
-    const unsubscribe = onAdminSessionInvalidated(() => { reset(); setLoaded(null) })
-    setLoaded(null)
+    const fail = () => { if (!controller.signal.aborted) setResult({ key, local, url: null }) }
+    const timeout = setTimeout(() => { fail(); reset() }, 20_000)
+    const unsubscribe = onAdminSessionInvalidated(() => { clearTimeout(timeout); fail(); reset() })
     const source = local ? Promise.resolve(local)
-      : kind && id != null ? fetchPrivateFile({ kind, id, item }, controller.signal) : null
-    void source?.then(blob => {
-      if (!controller.signal.aborted && isAdminSessionCurrent()) {
-        objectUrl = URL.createObjectURL(blob)
-        setLoaded({ key, local, url: objectUrl })
-      }
-    }).catch(() => {})
-    return () => { unsubscribe(); reset() }
+      : kind && id != null ? fetchPrivateFile({ kind, id, item }, controller.signal) : Promise.reject(new Error('File unavailable'))
+    void source.then(blob => {
+      if (controller.signal.aborted) return
+      if (!isAdminSessionCurrent()) { fail(); return }
+      objectUrl = URL.createObjectURL(blob)
+      setResult({ key, local, url: objectUrl })
+    }).catch(fail).finally(() => clearTimeout(timeout))
+    return () => { clearTimeout(timeout); unsubscribe(); reset() }
   }, [kind, id, item, key, local])
-  return loaded?.key === key && loaded.local === local ? loaded.url : null
+  const current = result?.key === key && result.local === local ? result : null
+  return {
+    url: current?.url ?? null,
+    status: !enabled ? 'idle' : !current ? 'loading' : current.url ? 'ready' : 'error',
+    retry: () => setAttempt(value => value + 1),
+    imageError: () => setResult({ key, local, url: null }),
+  } as const
+
 }
 
 export async function fetchPrivateFile(

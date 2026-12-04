@@ -1,3 +1,4 @@
+import PrivateFileRetry from '../components/PrivateFileRetry'
 import { usePrivateFile } from '../lib/privateFile'
 import AdminHeaderActions from '../components/AdminPageHeader'
 import {adminTime,adminDateTime} from '../lib/adminDateTime'
@@ -110,10 +111,11 @@ function ProductThumbnail({ image, name, orderId, item }: { image?: string | nul
 
   const [failed, setFailed] = useState(false)
   const protectedImage = image?.startsWith('private:') || image?.includes('/storage/v1/object/public/china-requests/')
-  const privateUrl = usePrivateFile(protectedImage && orderId && typeof item === 'number' && Number.isInteger(item) ? { kind: 'order-photo', id: orderId, item } : null, image)
-  const url = protectedImage ? privateUrl : image
+  const preview = usePrivateFile(protectedImage && orderId && typeof item === 'number' && Number.isInteger(item) ? { kind: 'order-photo', id: orderId, item } : null, image)
+  const url = protectedImage ? preview.url : image
+  if (preview.status === 'error') return <PrivateFileRetry onRetry={preview.retry} compact />
   return <div className="w-12 h-12 rounded-xl overflow-hidden flex-shrink-0 bg-[#F5F1E8] dark:bg-dark-accent border border-[#E8E2D5] dark:border-dark-border flex items-center justify-center">
-    {url && !failed ? <img src={url} alt={name} loading="lazy" referrerPolicy="no-referrer" className="w-full h-full object-cover" onError={() => setFailed(true)} /> : <Package size={20} className="text-[#8A8275] dark:text-gray-400" />}
+    {url && !failed ? <img src={url} alt={name} loading="lazy" referrerPolicy="no-referrer" className="w-full h-full object-cover" onError={protectedImage ? preview.imageError : () => setFailed(true)} /> : <Package size={20} className="text-[#8A8275] dark:text-gray-400" />}
   </div>
 }
 

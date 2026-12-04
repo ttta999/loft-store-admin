@@ -2,6 +2,7 @@ import { t, useAdminLanguage } from '../lib/i18n'
 import { useEffect, useRef, useState, type AnchorHTMLAttributes } from 'react'
 import { fetchPrivateFile, usePrivateFile, type PrivateFileRef } from '../lib/privateFile'
 import { onAdminSessionInvalidated } from '../lib/supabase'
+import PrivateFileRetry from './PrivateFileRetry'
 
 export default function ProtectedFile({ file, revision, imageClassName, ...props }: {
   file: PrivateFileRef
@@ -13,7 +14,7 @@ export default function ProtectedFile({ file, revision, imageClassName, ...props
   const pending = useRef<AbortController | null>(null)
   const [visible, setVisible] = useState(false)
   const [failed, setFailed] = useState(false)
-  const url = usePrivateFile(imageClassName && visible ? file : null, revision)
+  const preview = usePrivateFile(imageClassName && visible ? file : null, revision)
 
   useEffect(() => {
     if (!imageClassName || !host.current) return
@@ -42,6 +43,16 @@ export default function ProtectedFile({ file, revision, imageClassName, ...props
     tab.opener = null
     const controller = new AbortController()
     pending.current = controller
+    const timeout = setTimeout(() => {
+      if (pending.current === controller) setFailed(true)
+      controller.abort()
+    }, 65_000)
+    const closeOnAbort = () => {
+      clearTimeout(timeout)
+      tab.close()
+      if (pending.current === controller) pending.current = null
+    }
+    controller.signal.addEventListener('abort', closeOnAbort, { once: true })
     const unsubscribe = onAdminSessionInvalidated(() => controller.abort())
     try {
       const blob = await fetchPrivateFile(file, controller.signal)
@@ -54,16 +65,19 @@ export default function ProtectedFile({ file, revision, imageClassName, ...props
       tab.close()
       if (!controller.signal.aborted) setFailed(true)
     } finally {
+      clearTimeout(timeout)
+      controller.signal.removeEventListener('abort', closeOnAbort)
       unsubscribe()
-      pending.current = null
+      if (pending.current === controller) pending.current = null
     }
   }
 
   return <span ref={host} className="inline-block">
-    {failed ? <button type="button" aria-label={t("Повторить загрузку файла")} className="text-xs text-[#8A8275] dark:text-gray-400 underline" onClick={() => void open()}>{t("Файл недоступен. Повторить")}</button>
+    {preview.status === 'error' ? <PrivateFileRetry onRetry={preview.retry} />
+      : failed ? <PrivateFileRetry onRetry={() => void open()} />
       : <a {...props} href="#" onClick={event => { event.preventDefault(); void open() }} onAuxClick={event => { if (event.button === 1) { event.preventDefault(); void open() } }}>
         {imageClassName
-          ? url ? <img src={url} alt={props['aria-label'] || t("Фото товара")} className={imageClassName} loading="lazy" onError={() => setFailed(true)} />
+          ? preview.url ? <img src={preview.url} alt={props['aria-label'] || t("Фото товара")} className={imageClassName} loading="lazy" onError={preview.imageError} />
             : <span className={`block ${imageClassName} bg-[#F5F1E8] dark:bg-dark-accent`} aria-label={props['aria-label'] || t("Загрузка файла")} />
           : props.children}
       </a>}
